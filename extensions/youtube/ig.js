@@ -121,6 +121,11 @@
     .mail{display:flex;align-items:center;gap:7px;margin-top:5px}
     .addr{font:12px "JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;color:#0b0d12;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1 1 auto;user-select:all}
     .quiet{font-size:12px;color:#8b93a1;margin-top:3px}
+    .stat{display:flex;align-items:baseline;gap:8px;font-size:11.5px;line-height:1.45;color:#0b0d12;margin-top:4px;font-variant-numeric:tabular-nums}
+    .stat .sl{flex:0 0 auto;min-width:86px;color:#8b93a1;text-transform:uppercase;font-size:10px;letter-spacing:.06em;white-space:nowrap}
+    .stat .sv{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+    .stat b{font-weight:600}
+    .stat .sr{color:#5b6472}
     .mk{width:8px;height:8px;border-radius:50%;flex:0 0 auto;background:#8b93a1}
     .mk.good{background:#12a060}.mk.own{background:#2f5bff}.mk.warn{background:#e09a1a}
     .cfoot{padding:8px 14px;border-top:1px solid #f1f2f4;font-size:11px;color:#5b6472;line-height:1.45}
@@ -357,8 +362,22 @@
       who.append(line);
       if (!r) { who.append(el("div", "quiet", (tries.get(handle) || 0) >= RETRIES ? "could not check this one" : pausedUntil > Date.now() ? "waiting for the hourly limit" : "checking")); body.append(who); continue; }
       const sum = core.summarize(r);
-      if (!r.emails?.length) { who.append(el("div", "quiet", sum.label)); body.append(who); continue; }
-      for (const e of r.emails.slice(0, 2)) {
+      // how their recent posts did: views per Reel, and likes and comments per carousel
+      const rc = core.reach(r);
+      // One line each: how many posts it covers, the headline number, then the rest. Spaces inside
+      // a part do not break, so a narrow card wraps between the two parts and never cuts a number.
+      const nb = (s) => String(s).replace(/ /g, " ");
+      const statLine = (part) => {
+        const d = el("div", "stat"); const v = el("span", "sv");
+        v.append(el("b", null, nb(part.main)));
+        if (part.rest) v.append(el("span", "sr", ` · ${nb(part.rest)}`));
+        d.append(el("span", "sl", part.label), v);
+        return d;
+      };
+      if (rc.reels) who.append(statLine(rc.reels));
+      if (rc.carousels) who.append(statLine(rc.carousels));
+      if (!r.emails?.length) who.append(el("div", "quiet", sum.label));
+      for (const e of (r.emails || []).slice(0, 2)) {
         const s = core.summarize({ emails: [e] });
         const mail = el("div", "mail");
         const mk = el("span", `mk ${s.tone}`); mk.title = s.label;
@@ -369,14 +388,19 @@
         who.append(mail);
       }
       const tags = el("div", "tags");
-      tags.append(el("span", sum.tone === "good" ? "tag hi" : sum.tone === "own" ? "tag rep" : "tag warn", sum.label));
-      if (sum.managed && sum.tone !== "warn") tags.append(el("span", "tag warn", "management in bio"));
+      if (r.emails?.length) tags.append(el("span", sum.tone === "good" ? "tag hi" : sum.tone === "own" ? "tag rep" : "tag warn", sum.label));
+      if (rc.ratio) {
+        const t = el("span", rc.ratio.strong ? "tag hi" : rc.ratio.skewed ? "tag warn" : "tag", rc.ratio.label);
+        t.title = rc.ratio.strong ? "Average and median Reel views are both at least 30% of followers" : rc.ratio.skewed ? "The average clears 30% of followers but the median does not: one or two Reels carry it" : "Average Reel views compared with followers";
+        tags.append(t);
+      }
+      if (r.emails?.length && sum.managed && sum.tone !== "warn") tags.append(el("span", "tag warn", "management in bio"));
       const pu = r.printed && r.print_url ? safeUrl(r.print_url) : null;
       if (pu) tags.append(link("ev", "open print", pu));
-      who.append(tags);
+      if (tags.childNodes.length) who.append(tags);
       body.append(who);
     }
-    card.append(el("div", "cfoot", scoutNote || "Reads only the names on your screen. An email shows only if it is typed in the bio."));
+    card.append(el("div", "cfoot", scoutNote || "Reads only the names on your screen. An email shows only if it is typed in the bio. Reel views include paid views, and Facebook views when the Reel is posted there too."));
   }
 
   // ---------------------------------------------------------------- print button: data flow (same as the YouTube button)
@@ -586,6 +610,8 @@
     const top = el("div"); top.append(el("b", null, `@${handle}`)); if (r.followers) top.append(el("span", "q", ` · ${fmtNum(r.followers)} followers`));
     tip.append(top);
     for (const e of (r.emails || []).slice(0, 3)) { const s = core.summarize({ emails: [e] }); const line = el("div"); line.append(el("span", "a", e.address), el("span", "q", ` · ${s.label}`)); tip.append(line); }
+    const rc = core.reach(r);
+    if (rc.reels) tip.append(el("div", "q", `${rc.reels.tip}${rc.ratio ? ` · ${rc.ratio.label}` : ""}`));
     if (r.managed) tip.append(el("div", "q", "Management mentioned in bio"));
     tip.append(el("div", "q", flash || "Click to copy"));
     tip.style.display = "block";

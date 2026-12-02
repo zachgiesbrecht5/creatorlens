@@ -92,7 +92,8 @@ export function ExtConnect({ feedUrl: initialFeed, scout = false, scoutFeedUrl =
             <span className="pill">team only</span>
           </div>
           <span className="text-muted">Switch on Scout in the Sponsorprint box on Instagram (bottom right) or in the extension popup. While it is on, every creator name on your screen gets checked for an email written in their bio: on the Reels tab, in search results and suggested lists, and on any post you open. Gmail and other personal addresses show green, an agency or another company shows amber.</span>
-          <span className="text-muted">It reads only the usernames on your screen, and switches itself off after 2 hours. The bios come from Instagram&apos;s official lookup, through Sponsorprint, with an hourly cap so prints keep working. Only an email typed into the bio can be found, so no marker does not mean no email.</span>
+          <span className="text-muted">The Scout card also shows how their recent posts did: average and median views over their last 12 Reels, and average likes and comments on their carousels (Instagram reports views for Reels only). A green tag means views hold at 30% of followers or more; amber means one or two Reels carry the average.</span>
+          <span className="text-muted">It reads only the usernames on your screen, and switches itself off after 2 hours. The bios and the post numbers come from Instagram&apos;s official lookup, through Sponsorprint, with an hourly cap so prints keep working. Only an email typed into the bio can be found, so no marker does not mean no email.</span>
           {scoutFormula && (
             <>
               <span className="text-muted">Everything Scout finds lands in its own sheet, one row per email:</span>

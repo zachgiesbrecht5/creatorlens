@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { captionMentions, linkedInstagram, authorFromOembed, pulseFrom, isIgProfileHandle } from "./instagram-client";
+import { captionMentions, linkedInstagram, authorFromOembed, pulseFrom, isIgProfileHandle, igReach, type IgRecentPost } from "./instagram-client";
 
 describe("captionMentions", () => {
   it("pulls handles, lowercases, strips trailing dots, skips emails", () => {
@@ -82,4 +82,46 @@ describe("attribution fixes", () => {
 describe("isIgProfileHandle", () => {
   it("accepts real handles", () => { for (const h of ["jane.doe", "@Jane_Doe", "a", "the.lead.lady"]) expect(isIgProfileHandle(h), h).toBe(true); });
   it("rejects Instagram's own paths and junk", () => { for (const h of ["explore", "reels", "p", "direct", "accounts", "stories", "", "jane doe", "jane/doe", "a".repeat(31), null]) expect(isIgProfileHandle(h), String(h)).toBe(false); });
+});
+
+describe("igReach", () => {
+  const NOW = Date.parse("2026-12-02T18:00:00Z");
+  const daysAgo = (d: number) => new Date(NOW - d * 864e5).toISOString();
+  const reel = (views: number | null, d = 10): IgRecentPost => ({ kind: "reel", views, likes: 100, comments: 5, at: daysAgo(d) });
+  const car = (likes: number | null, comments: number | null, d = 10): IgRecentPost => ({ kind: "carousel", views: null, likes, comments, at: daysAgo(d) });
+
+  it("averages and takes the median of Reel views", () => {
+    const r = igReach([reel(1000), reel(3000), reel(2000)], NOW)!;
+    expect(r.reels).toEqual({ n: 3, avg: 2000, median: 2000 });
+    expect(r.carousels).toBeNull();
+  });
+  it("shows how one viral Reel moves the average but not the median", () => {
+    const r = igReach([reel(5000), reel(4000), reel(2000000), reel(6000), reel(5000)], NOW)!;
+    expect(r.reels!.avg).toBe(404000);
+    expect(r.reels!.median).toBe(5000);
+  });
+  it("uses the middle two for an even count", () => { expect(igReach([reel(10), reel(20), reel(30), reel(40)], NOW)!.reels!.median).toBe(25); });
+  it("leaves out Reels still collecting views when three older ones exist", () => {
+    const r = igReach([reel(50, 0.1), reel(900, 2), reel(10000, 5), reel(12000, 9), reel(14000, 20)], NOW)!;
+    expect(r.reels).toEqual({ n: 3, avg: 12000, median: 12000 });
+  });
+  it("keeps fresh Reels when that is all there is", () => {
+    expect(igReach([reel(50, 0.1), reel(900, 2), reel(10000, 5)], NOW)!.reels).toEqual({ n: 3, avg: 3650, median: 900 });
+  });
+  it("counts at most the last twelve of each kind", () => {
+    const posts = [...Array.from({ length: 12 }, () => reel(100)), ...Array.from({ length: 8 }, () => reel(999999))];
+    expect(igReach(posts, NOW)!.reels).toEqual({ n: 12, avg: 100, median: 100 });
+    expect(igReach(Array.from({ length: 20 }, () => car(10, 1)), NOW)!.carousels!.n).toBe(12);
+  });
+  it("ignores Reels with no view count and plain videos and photos", () => {
+    const r = igReach([reel(null), { kind: "video", views: 7, likes: 1, comments: 1, at: daysAgo(9) }, { kind: "image", views: null, likes: 9, comments: 1, at: daysAgo(9) }], NOW)!;
+    expect(r).toEqual({ reels: null, carousels: null });
+  });
+  it("averages carousel likes and comments, and copes with hidden likes", () => {
+    expect(igReach([car(400, 10), car(600, 20)], NOW)!.carousels).toEqual({ n: 2, likes: 500, comments: 15 });
+    expect(igReach([car(null, 10), car(null, 30)], NOW)!.carousels).toEqual({ n: 2, likes: null, comments: 20 });
+    expect(igReach([car(null, 10), car(300, 30)], NOW)!.carousels).toEqual({ n: 2, likes: 300, comments: 20 });
+  });
+  it("tells unknown from none", () => { expect(igReach(null, NOW)).toBeNull(); expect(igReach([], NOW)).toEqual({ reels: null, carousels: null }); });
+  it("accepts a zero-view Reel and a missing date", () => { expect(igReach([{ kind: "reel", views: 0, likes: null, comments: null, at: null }], NOW)!.reels).toEqual({ n: 1, avg: 0, median: 0 }); });
 });

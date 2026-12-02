@@ -124,3 +124,59 @@ test("summarize", () => {
 });
 
 test("fmtNum", () => { assert.equal(core.fmtNum(950), "950"); assert.equal(core.fmtNum(48211), "48.2K"); assert.equal(core.fmtNum(310000), "310K"); assert.equal(core.fmtNum(1340000), "1.3M"); assert.equal(core.fmtNum(null), "0"); });
+
+// ---- how their recent posts did ---------------------------------------------------
+test("reach: Reel views with the share of followers, and carousel engagement", () => {
+  const r = core.reach({ followers: 9700, reach: { reels: { n: 12, avg: 14200, median: 9800 }, carousels: { n: 8, likes: 410, comments: 12 } } });
+  assert.deepEqual(r.reels, { label: "12 Reels", main: "14.2K avg views", rest: "9.8K median", tip: "14.2K avg views per Reel" });
+  assert.equal(r.ratio.label, "146% of followers");
+  assert.equal(r.ratio.strong, true);
+  assert.equal(r.ratio.skewed, false);
+  assert.deepEqual(r.carousels, { label: "8 carousels", main: "avg 410 likes", rest: "12 comments" });
+});
+
+test("reach: below 30% of followers is not flagged", () => {
+  const r = core.reach({ followers: 100000, reach: { reels: { n: 10, avg: 12000, median: 11000 }, carousels: null } });
+  assert.equal(r.ratio.label, "12% of followers");
+  assert.equal(r.ratio.strong, false);
+  assert.equal(r.ratio.skewed, false);
+  assert.equal(r.carousels, null);
+});
+
+test("reach: exactly 30% counts (100K followers averaging 30K views)", () => {
+  const r = core.reach({ followers: 100000, reach: { reels: { n: 12, avg: 30000, median: 30000 }, carousels: null } });
+  assert.equal(r.ratio.strong, true);
+  assert.equal(r.ratio.label, "30% of followers");
+});
+
+test("reach: one viral Reel cannot turn the flag green", () => {
+  const r = core.reach({ followers: 50000, reach: { reels: { n: 12, avg: 52000, median: 3000 }, carousels: null } });
+  assert.equal(r.ratio.strong, false);
+  assert.equal(r.ratio.skewed, true);
+  assert.equal(r.ratio.label, "104% avg · 6% median");
+});
+
+test("reach: fewer than three Reels is never flagged either way", () => {
+  const r = core.reach({ followers: 1000, reach: { reels: { n: 2, avg: 90000, median: 90000 }, carousels: null } });
+  assert.equal(r.ratio.strong, false);
+  assert.equal(r.ratio.skewed, false);
+  assert.equal(r.ratio.label, "90x followers");
+  assert.deepEqual(core.reach({ followers: 1000, reach: { reels: { n: 1, avg: 500, median: 500 }, carousels: null } }).reels, { label: "1 Reel", main: "500 views", rest: "", tip: "500 views on their 1 recent Reel" });
+});
+
+test("reach: hidden likes, a single carousel, missing followers, and nothing known", () => {
+  assert.deepEqual(core.reach({ followers: 5000, reach: { reels: null, carousels: { n: 1, likes: null, comments: 30 } } }).carousels, { label: "1 carousel", main: "likes hidden", rest: "30 comments" });
+  assert.equal(core.reach({ followers: 0, reach: { reels: { n: 5, avg: 100, median: 90 }, carousels: null } }).ratio, null);
+  assert.deepEqual(core.reach({ followers: 5000, reach: null }), { reels: null, ratio: null, carousels: null });
+  assert.deepEqual(core.reach({ followers: 5000, reach: { reels: null, carousels: null } }), { reels: null, ratio: null, carousels: null });
+  assert.deepEqual(core.reach(null), { reels: null, ratio: null, carousels: null });
+});
+
+test("reach: carousel wording says avg once, and copes with hidden likes or no comment counts", () => {
+  const car = (c) => core.reach({ followers: 5000, reach: { reels: null, carousels: c } }).carousels;
+  assert.deepEqual(car({ n: 3, likes: null, comments: 44 }), { label: "3 carousels", main: "likes hidden", rest: "avg 44 comments" });
+  assert.deepEqual(car({ n: 1, likes: 950, comments: 21 }), { label: "1 carousel", main: "950 likes", rest: "21 comments" });
+  assert.deepEqual(car({ n: 4, likes: 12400, comments: null }), { label: "4 carousels", main: "avg 12.4K likes", rest: "" });
+  assert.deepEqual(car({ n: 2, likes: null, comments: null }), { label: "2 carousels", main: "likes hidden", rest: "" });
+  assert.equal(car({ n: 0, likes: null, comments: null }), null);
+});

@@ -3,15 +3,19 @@ import { profileFromKey } from "@/lib/api-key";
 import { supabaseAdmin } from "@/lib/supabase";
 import { cleanIgRef, keyIsInsider, printUrl } from "@/lib/ext";
 import { igPoolTokens, igPoolSpend, igPoolCoolDown, igPoolIsDead, igPoolBench, type PoolToken } from "@/lib/ig-pool";
-import { lookupIgBio, bioContact, IgRateLimitError, type BioEmail } from "@creatorlens/engine";
+import { lookupIgBio, bioContact, igReach, IgRateLimitError, type BioEmail, type IgReach } from "@creatorlens/engine";
 
 // POST /api/ext/bio { handles: string[] }   (Scout mode in the Chrome extension, team only)
-// For each Instagram handle the extension saw on screen: the emails written in the bio.
+// For each Instagram handle the extension saw on screen: the emails written in the bio, and how
+// their recent posts did (average and median views per Reel, average likes and comments per
+// carousel; Instagram reports views for Reels only).
 //   1. search_cache ("igbio:<handle>", 30 days)          free
-//   2. creators already in the index (bio stored by the print)   free
-//   3. Instagram's official business_discovery lookup    one call each, capped per hour for the
-//      whole app (EXT_BIO_PER_HOUR, default 120) so Scout never starves prints of the app's limit.
-// Nothing here reads Instagram's pages: the extension sends usernames, the bio comes from the API.
+//   2. Instagram's official business_discovery lookup    ONE call per creator for bio and post
+//      numbers together, capped per hour for the whole app (EXT_BIO_PER_HOUR, default 120) so
+//      Scout never starves prints of the app's limit.
+//   3. When no lookup can be made (cap or Meta's limit), whatever is already known is still
+//      answered: an older cache row, or the bio a print stored. Those answers carry no post numbers.
+// Nothing here reads Instagram's pages: the extension sends usernames, everything else comes from the API.
 // A handle comes back as: ok (looked up; emails may be empty), none (personal, private or not found),
 // pending (ask again shortly) or limit (hourly cap or Meta's limit reached).
 // Auth: Authorization: Bearer sp_… (the user's Sponsorprint key).
@@ -23,12 +27,16 @@ const MAX_HANDLES = 30;
 const LIVE_PER_CALL = 8;
 const LANES = 4;
 const TIME_BUDGET_MS = 7000;
-const FRESH_MS = 30 * 864e5;   // a bio we read
+const POSTS = 30;              // recent posts read for the view numbers, in the same call as the bio
+const FRESH_MS = 30 * 864e5;   // a bio and numbers we read
+const UNREAD_MS = 864e5;       // a bio whose post numbers could not be read: try again tomorrow
 const MISS_MS = 14 * 864e5;    // an account Instagram would not show us
 const cacheKey = (h: string) => `igbio:${h}`;
 
-type Cached = { v: 1; src: "live" | "index"; found: boolean; name?: string | null; followers?: number | null; emails?: BioEmail[]; managed?: boolean };
-type Row = { handle: string; state: "ok" | "none" | "pending" | "limit"; name?: string | null; followers?: number | null; emails?: BioEmail[]; managed?: boolean; printed?: boolean; print_url?: string | null };
+// v2 added `reach`. Rows written before it (v1) are looked up again the next time the creator is seen.
+// reach: null means the numbers could not be read; { reels: null, carousels: null } means there are none.
+type Cached = { v: number; src: "live" | "index"; found: boolean; name?: string | null; followers?: number | null; emails?: BioEmail[]; managed?: boolean; reach?: IgReach | null };
+type Row = { handle: string; state: "ok" | "none" | "pending" | "limit"; name?: string | null; followers?: number | null; emails?: BioEmail[]; managed?: boolean; reach?: IgReach | null; printed?: boolean; print_url?: string | null };
 
 export async function POST(req: NextRequest) {
   const profile = await profileFromKey(req);
@@ -55,7 +63,7 @@ export async function POST(req: NextRequest) {
   const row = (handle: string, c: Cached): Row => {
     const printed = !!index.get(handle)?.last_scanned_at;
     return c.found
-      ? { handle, state: "ok", name: c.name ?? null, followers: c.followers ?? null, emails: c.emails || [], managed: !!c.managed, printed, print_url: printed ? printUrl({ platform: "instagram", handle }) : null }
+      ? { handle, state: "ok", name: c.name ?? null, followers: c.followers ?? null, emails: c.emails || [], managed: !!c.managed, reach: c.reach ?? null, printed, print_url: printed ? printUrl({ platform: "instagram", handle }) : null }
       : { handle, state: "none" };
   };
 
@@ -63,14 +71,8 @@ export async function POST(req: NextRequest) {
   for (const h of handles) {
     const hit = cache.get(cacheKey(h));
     const c = hit?.results as Cached | undefined;
-    if (hit && c?.v === 1 && Date.now() - new Date(hit.created_at).getTime() < (c.found ? FRESH_MS : MISS_MS)) { out.set(h, row(h, c)); continue; }
-    const known = index.get(h);
-    if (known && known.bio != null) {
-      const contact = bioContact(known.bio, { handle: h, name: known.display_name });
-      const fresh: Cached = { v: 1, src: "index", found: true, name: known.display_name || h, followers: known.followers ?? null, emails: contact.emails, managed: contact.managed };
-      toCache.push({ key: cacheKey(h), results: fresh, created_at: now });
-      out.set(h, row(h, fresh)); continue;
-    }
+    const keep = !c ? 0 : !c.found ? MISS_MS : c.reach == null ? UNREAD_MS : FRESH_MS;
+    if (hit && c?.v === 2 && Date.now() - new Date(hit.created_at).getTime() < keep) { out.set(h, row(h, c)); continue; }
     live.push(h);
   }
 
@@ -89,10 +91,12 @@ export async function POST(req: NextRequest) {
         while (queue.length && !limited && errors < 2 && Date.now() - started < TIME_BUDGET_MS) {
           const h = queue.shift()!;
           try {
-            const p = await lookupIgBio(tok, h);
+            const p = await lookupIgBio(tok, h, { posts: POSTS });
             spent.set(tok.id, (spent.get(tok.id) || 0) + 1); left--;
             const contact = p ? bioContact(p.biography, { handle: h, name: p.name }) : null;
-            const fresh: Cached = p && contact ? { v: 1, src: "live", found: true, name: p.name, followers: p.followers, emails: contact.emails, managed: contact.managed } : { v: 1, src: "live", found: false };
+            const fresh: Cached = p && contact
+              ? { v: 2, src: "live", found: true, name: p.name, followers: p.followers, emails: contact.emails, managed: contact.managed, reach: igReach(p.posts) }
+              : { v: 2, src: "live", found: false };
             toCache.push({ key: cacheKey(h), results: fresh, created_at: now });
             out.set(h, row(h, fresh));
           } catch (e) {
@@ -108,7 +112,21 @@ export async function POST(req: NextRequest) {
   }
   if (toCache.length) await admin.from("search_cache").upsert(toCache).then(({ error }) => { if (error) console.warn("ext/bio cache write failed", error.message); });
 
+  // Not looked up this time. If there was simply more than one request's worth, say "pending"
+  // and the extension asks again in a moment. If no lookup is possible (cap or Meta's limit),
+  // answer with what is already known, without post numbers, and leave the cache alone so the
+  // full lookup still happens the next time there is room for it.
   if (left <= 0) limited = true;
-  for (const h of handles) if (!out.has(h)) out.set(h, { handle: h, state: limited ? "limit" : "pending" });
+  for (const h of handles) {
+    if (out.has(h)) continue;
+    if (!limited) { out.set(h, { handle: h, state: "pending" }); continue; }
+    const old = cache.get(cacheKey(h))?.results as Cached | undefined;
+    const known = index.get(h);
+    if (old?.found) out.set(h, row(h, { ...old, reach: old.reach ?? null }));
+    else if (known && known.bio != null) {
+      const contact = bioContact(known.bio, { handle: h, name: known.display_name });
+      out.set(h, row(h, { v: 2, src: "index", found: true, name: known.display_name || h, followers: known.followers ?? null, emails: contact.emails, managed: contact.managed, reach: null }));
+    } else out.set(h, { handle: h, state: "limit" });
+  }
   return NextResponse.json({ ok: true, results: handles.map((h) => out.get(h)), budget: { left: Math.max(0, left), per_hour: PER_HOUR, limited } });
 }

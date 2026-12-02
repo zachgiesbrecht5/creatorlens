@@ -11,7 +11,7 @@ import type { BioEmail } from "@creatorlens/engine";
 // Each row carries a Type: Sponsored, Gifted, or Affiliate or code. low=1 also lists "Mention only"
 // rows (a bare link or hashtag, no deal language); off by default.
 // scout=1 (team only) is a different sheet: every Instagram creator Scout mode found an email for,
-// one row per address, newest first.
+// one row per address, newest first, with their average Reel views and carousel engagement.
 
 export const dynamic = "force-dynamic";
 const MAX_ROWS = 5000;
@@ -90,7 +90,8 @@ export async function GET(req: NextRequest) {
 // ---- Scout sheet -------------------------------------------------------------
 // What Scout mode found: Instagram creators with an email written in their bio. The rows come
 // from the same cache /api/ext/bio fills, so a creator appears here the moment a badge does.
-const SCOUT_HEAD = ["Handle", "Name", "Followers", "Email", "Email type", "Management in bio", "Printed", "Profile", "Checked"];
+// New columns go on the end, so a sheet that already imports this feed keeps its columns where they are.
+const SCOUT_HEAD = ["Handle", "Name", "Followers", "Email", "Email type", "Management in bio", "Printed", "Profile", "Checked", "Avg Reel views", "Median Reel views", "Reels counted", "Avg views vs followers", "Avg carousel likes", "Avg carousel comments", "Carousels counted"];
 const KIND_LABEL: Record<BioEmail["kind"], string> = { gmail: "Gmail", personal: "Personal", own: "Own domain", other: "Other company", management: "Management" };
 
 async function scoutFeed(userId: string) {
@@ -112,8 +113,11 @@ async function scoutFeed(userId: string) {
   const rows: unknown[][] = [SCOUT_HEAD];
   for (const r of withEmail) {
     const h = r.key.slice("igbio:".length);
+    const reels = r.results.reach?.reels || null; const cars = r.results.reach?.carousels || null;
+    const followers = Number(r.results.followers) || 0;
+    const reach = [reels?.avg ?? "", reels?.median ?? "", reels?.n ?? "", reels && followers ? `${Math.round((reels.avg / followers) * 100)}%` : "", cars?.likes ?? "", cars?.comments ?? "", cars?.n ?? ""];
     for (const e of r.results.emails as BioEmail[]) {
-      rows.push([`@${h}`, r.results.name || h, r.results.followers ?? "", e.address, KIND_LABEL[e.kind] || e.kind, r.results.managed ? "Yes" : "", printed.has(h) ? printUrl({ platform: "instagram", handle: h }) : "", `https://www.instagram.com/${h}/`, day(r.created_at)]);
+      rows.push([`@${h}`, r.results.name || h, r.results.followers ?? "", e.address, KIND_LABEL[e.kind] || e.kind, r.results.managed ? "Yes" : "", printed.has(h) ? printUrl({ platform: "instagram", handle: h }) : "", `https://www.instagram.com/${h}/`, day(r.created_at), ...reach]);
       if (rows.length > MAX_ROWS) break;
     }
     if (rows.length > MAX_ROWS) break;

@@ -72,22 +72,82 @@ export async function lookupIgProfile(token: IgToken, username: string): Promise
   }
 }
 
-/** Bio only: the leanest business_discovery call (one request, no posts). Used by the extension's
- *  Scout badges. Null if the account is personal, private or does not exist. */
-export async function lookupIgBio(token: IgToken, username: string): Promise<{ username: string; name: string; followers: number; biography: string } | null> {
+// ---- Scout lookup: bio plus how their recent posts did -------------------------------------
+/** One recent post, numbers only. Instagram reports views for Reels and for nothing else. */
+export interface IgRecentPost { kind: "reel" | "carousel" | "image" | "video"; views: number | null; likes: number | null; comments: number | null; at: string | null }
+/** How a creator's recent posts perform. Each part is null when they have none of that kind. */
+export interface IgReach {
+  reels: { n: number; avg: number; median: number } | null;                          // views per Reel
+  carousels: { n: number; likes: number | null; comments: number | null } | null;    // per carousel; likes null when hidden
+}
+
+const RECENT_FIELDS = "media_type,media_product_type,like_count,comments_count,view_count,timestamp";
+const num = (v: unknown) => (typeof v === "number" && isFinite(v) && v >= 0 ? v : null);
+
+function recentPost(m: any): IgRecentPost {
+  const type = String(m?.media_type || ""); const product = String(m?.media_product_type || "");
+  const kind = product === "REELS" ? "reel" : type === "CAROUSEL_ALBUM" ? "carousel" : type === "VIDEO" ? "video" : "image";
+  return { kind, views: num(m?.view_count), likes: num(m?.like_count), comments: num(m?.comments_count), at: m?.timestamp || null };
+}
+
+/**
+ * Bio, and optionally the numbers on their most recent posts, in ONE business_discovery call
+ * (`posts` adds a media edge to the same request; it does not cost a second call).
+ * Used by the extension's Scout mode. Null if the account is personal, private or does not exist.
+ * `posts` comes back null when the numbers could not be read, so the caller can tell "none" from "unknown".
+ */
+export async function lookupIgBio(token: IgToken, username: string, opts: { posts?: number } = {}): Promise<{ username: string; name: string; followers: number; biography: string; posts: IgRecentPost[] | null } | null> {
   const clean = username.trim().replace(/^@/, "").toLowerCase();
   if (!isValidIgUsername(clean)) return null;
+  const want = Math.max(0, Math.min(50, Math.floor(opts.posts || 0)));
+  const ask = (withPosts: boolean) => graph(token, `fields=${encodeURIComponent(`business_discovery.username(${clean}){username,name,followers_count,biography${withPosts ? `,media.limit(${want}){${RECENT_FIELDS}}` : ""}}`)}`);
   try {
-    const json = await graph(token, `fields=${encodeURIComponent(`business_discovery.username(${clean}){username,name,followers_count,biography}`)}`);
+    let json: any; let readPosts = want > 0;
+    try { json = await ask(readPosts); }
+    catch (e) {
+      // If Meta ever drops one of the post fields, the bio must still come back: ask again without them.
+      if (!readPosts || e instanceof IgRateLimitError || !/code=100\b/.test(String((e as Error)?.message || "")) || !/field/i.test(String((e as Error)?.message || ""))) throw e;
+      readPosts = false; json = await ask(false);
+    }
     const bd = json.business_discovery;
     if (!bd) return null;
-    return { username: String(bd.username || clean).toLowerCase(), name: bd.name || bd.username || clean, followers: Number(bd.followers_count || 0), biography: bd.biography || "" };
+    return {
+      username: String(bd.username || clean).toLowerCase(), name: bd.name || bd.username || clean, followers: Number(bd.followers_count || 0), biography: bd.biography || "",
+      posts: readPosts ? (bd.media?.data || []).map(recentPost) : null,
+    };
   } catch (e) {
     if (e instanceof IgRateLimitError) throw e;
     // Meta's "cannot find user with username" (code 110, subcode 2207013): private, personal or nonexistent.
     if (/code=110\b|sub=2207013\b/.test(String((e as Error)?.message || ""))) return null;
     throw e;   // expired token, network, Meta 5xx: unknown, so the caller must not record a miss
   }
+}
+
+const REACH_TAKE = 12;                 // how many of each kind to average
+const REACH_SETTLE_MS = 3 * 864e5;     // a Reel younger than this is still collecting views
+
+/**
+ * Average and median views over a creator's last Reels, and average likes and comments over their
+ * last carousels. Posts must be newest first, the order Instagram returns them.
+ * Reels posted in the last three days are left out (their count is still climbing) unless that
+ * would leave fewer than three. Views are Instagram's view_count: it includes paid views, and
+ * Facebook views for a Reel that is cross-posted there. Instagram does not separate them.
+ */
+export function igReach(posts: IgRecentPost[] | null | undefined, now = Date.now()): IgReach | null {
+  if (!posts) return null;
+  const withViews = posts.filter((p) => p.kind === "reel" && p.views != null);
+  const settled = withViews.filter((p) => !p.at || !isFinite(Date.parse(p.at)) || now - Date.parse(p.at) >= REACH_SETTLE_MS);
+  const reels = (settled.length >= 3 ? settled : withViews).slice(0, REACH_TAKE).map((p) => p.views as number);
+  const sorted = [...reels].sort((a, b) => a - b);
+  const mean = (xs: number[]) => Math.round(xs.reduce((a, b) => a + b, 0) / xs.length);
+  const median = sorted.length ? (sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : Math.round((sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2)) : 0;
+  const cars = posts.filter((p) => p.kind === "carousel").slice(0, REACH_TAKE);
+  const likes = cars.map((p) => p.likes).filter((v): v is number => v != null);
+  const comments = cars.map((p) => p.comments).filter((v): v is number => v != null);
+  return {
+    reels: reels.length ? { n: reels.length, avg: mean(reels), median } : null,
+    carousels: cars.length ? { n: cars.length, likes: likes.length ? mean(likes) : null, comments: comments.length ? mean(comments) : null } : null,
+  };
 }
 
 /** Profile + up to maxPosts recent posts via business_discovery. */

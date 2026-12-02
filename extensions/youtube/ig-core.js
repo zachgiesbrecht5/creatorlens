@@ -128,5 +128,54 @@
     return { tone, label, email: best.address, managed };
   }
 
-  return { RESERVED, cleanHandle, handleFromPath, handleFromHref, pageKind, visibleTextNodes, nameLink, collectNames, worthChecking, fmtNum, summarize };
+  // Average Reel views at least this share of followers reads as healthy reach: the same bar
+  // Rootfor uses on YouTube (100K subscribers should average 30K views). Needs three Reels to count.
+  const STRONG_RATIO = 0.3;
+  const STRONG_MIN_REELS = 3;
+
+  /**
+   * How a creator's recent posts did, as the card shows it. Numbers come from Sponsorprint
+   * (Instagram's official lookup); Instagram reports views for Reels only, so carousels get
+   * likes and comments. Each part is null when there is nothing to show.
+   *   reels:     { label: "12 Reels", main: "14.2K avg views", rest: "9.8K median", tip: "14.2K avg views per Reel" }
+   *   ratio:     { label: "146% of followers", strong: true, skewed: false }
+   *              strong: average AND median views are both at least 30% of followers (three Reels or more).
+   *              skewed: the average clears 30% but the median does not, so one or two Reels carry it.
+   *   carousels: { label: "8 carousels", main: "avg 410 likes", rest: "12 comments" }
+   * The label says how many posts the numbers cover; rest is "" when there is nothing more to say.
+   */
+  function reach(r) {
+    const out = { reels: null, ratio: null, carousels: null };
+    const x = r && r.reach;
+    if (!x) return out;
+    const re = x.reels;
+    if (re && re.n > 0) {
+      out.reels = re.n === 1
+        ? { label: "1 Reel", main: `${fmtNum(re.avg)} views`, rest: "", tip: `${fmtNum(re.avg)} views on their 1 recent Reel` }
+        : { label: `${re.n} Reels`, main: `${fmtNum(re.avg)} avg views`, rest: `${fmtNum(re.median)} median`, tip: `${fmtNum(re.avg)} avg views per Reel` };
+      const followers = Number(r.followers) || 0;
+      if (followers > 0) {
+        const share = (v) => (v >= 10 ? `${Math.round(v)}x` : `${Math.round(v * 100)}%`);
+        const ratio = re.avg / followers; const typical = re.median / followers;
+        const enough = re.n >= STRONG_MIN_REELS;
+        const strong = enough && ratio >= STRONG_RATIO && typical >= STRONG_RATIO;
+        const skewed = enough && ratio >= STRONG_RATIO && typical < STRONG_RATIO;
+        out.ratio = { value: ratio, typical, strong, skewed, label: skewed ? `${share(ratio)} avg · ${share(typical)} median` : ratio >= 10 ? `${share(ratio)} followers` : `${share(ratio)} of followers` };
+      }
+    }
+    const ca = x.carousels;
+    if (ca && ca.n > 0) {
+      const one = ca.n === 1; const avg = one ? "" : "avg ";
+      const comments = ca.comments == null ? "" : `${fmtNum(ca.comments)} comments`;
+      out.carousels = {
+        label: one ? "1 carousel" : `${ca.n} carousels`,
+        main: ca.likes == null ? "likes hidden" : `${avg}${fmtNum(ca.likes)} likes`,
+        // "avg" is said once, on whichever number comes first
+        rest: comments && ca.likes == null ? `${avg}${comments}` : comments,
+      };
+    }
+    return out;
+  }
+
+  return { RESERVED, cleanHandle, handleFromPath, handleFromHref, pageKind, visibleTextNodes, nameLink, collectNames, worthChecking, fmtNum, summarize, reach, STRONG_RATIO };
 });
