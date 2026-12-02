@@ -72,6 +72,24 @@ export async function lookupIgProfile(token: IgToken, username: string): Promise
   }
 }
 
+/** Bio only: the leanest business_discovery call (one request, no posts). Used by the extension's
+ *  Scout badges. Null if the account is personal, private or does not exist. */
+export async function lookupIgBio(token: IgToken, username: string): Promise<{ username: string; name: string; followers: number; biography: string } | null> {
+  const clean = username.trim().replace(/^@/, "").toLowerCase();
+  if (!isValidIgUsername(clean)) return null;
+  try {
+    const json = await graph(token, `fields=${encodeURIComponent(`business_discovery.username(${clean}){username,name,followers_count,biography}`)}`);
+    const bd = json.business_discovery;
+    if (!bd) return null;
+    return { username: String(bd.username || clean).toLowerCase(), name: bd.name || bd.username || clean, followers: Number(bd.followers_count || 0), biography: bd.biography || "" };
+  } catch (e) {
+    if (e instanceof IgRateLimitError) throw e;
+    // Meta's "cannot find user with username" (code 110, subcode 2207013): private, personal or nonexistent.
+    if (/code=110\b|sub=2207013\b/.test(String((e as Error)?.message || ""))) return null;
+    throw e;   // expired token, network, Meta 5xx: unknown, so the caller must not record a miss
+  }
+}
+
 /** Profile + up to maxPosts recent posts via business_discovery. */
 export async function fetchIgCreator(token: IgToken, username: string, maxPosts = 100, pageSize = 50): Promise<{ profile: IgProfile; posts: IgPost[] }> {
   const clean = username.trim().replace(/^@/, "").toLowerCase();
@@ -156,6 +174,14 @@ export function authorFromOembed(j: { author_name?: string; author_url?: string;
 }
 
 const IG_RESERVED = new Set(["p", "reel", "reels", "tv", "explore", "stories", "accounts", "about", "developer", "legal", "direct", "web", "embed"]);
+// Instagram's own top-level paths: a first URL segment that is one of these is never a profile.
+const IG_PATHS = new Set(["api", "graphql", "static", "oauth", "session", "login", "signup", "challenge", "emails", "press", "privacy", "terms", "help", "directory", "topics", "locations", "tags", "ar", "your_activity", "notifications", "qr", "archive", "create", "fragment", "data", "ads", "business", "blog", "lite", "download", "invites", "nametag", "settings", "saved", "meta", "threads", "www"]);
+
+/** Could this be a profile handle? Valid characters and not one of Instagram's own paths. */
+export function isIgProfileHandle(u: unknown): boolean {
+  const h = String(u || "").trim().replace(/^@/, "").toLowerCase();
+  return isValidIgUsername(h) && !IG_RESERVED.has(h) && !IG_PATHS.has(h);
+}
 
 /** @mentions in a caption, lowercased, valid usernames only, no trailing dots. */
 export function captionMentions(caption: string): string[] {

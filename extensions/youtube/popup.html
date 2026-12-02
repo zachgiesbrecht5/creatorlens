@@ -14,13 +14,14 @@
   input:focus{border-color:#2f5bff}
   button{cursor:pointer;border:0;border-radius:8px;padding:8px 10px;font:600 12.5px Inter,system-ui,sans-serif}
   .go{background:#2f5bff;color:#fff;width:100%}.gh{background:#fff;border:1px solid #e4e6ea;color:#0b0d12}
+  .gh.on{background:#e7f7ef;border-color:#bfe6d2;color:#12854f}
   .row{display:flex;gap:8px}.row>*{flex:1}
   .note{font-size:11.5px;color:#5b6472}
   #msg{font-size:12px;min-height:16px}
 </style>
 </head>
 <body>
-  <div class="h"><b>Sponsorprint for YouTube</b><span id="ver"></span></div>
+  <div class="h"><b>Sponsorprint</b><span id="ver"></span></div>
   <div class="b">
     <div class="card">
       <div class="k">Sponsorprint</div>
@@ -39,9 +40,15 @@
       <div class="note" style="margin-bottom:8px">Paste the formula into cell A1 of an empty tab. Every creator you pull lands there, one row per brand. Google refreshes it about once an hour.</div>
       <button class="go" id="copyFormula">Copy sheet formula</button>
     </div>
+    <div class="card" id="scoutBox" style="display:none">
+      <div class="k">Scout mode · Instagram</div>
+      <div class="note" style="margin-bottom:8px">Shows which creators on your screen have an email written in their bio: on the Reels tab, in search and suggested lists, and on any post you open. It reads only the usernames on your screen, and switches itself off after 2 hours.</div>
+      <button class="gh" id="scoutToggle" style="width:100%">Scout is off</button>
+      <button class="gh" id="copyScout" style="width:100%;margin-top:8px;display:none">Copy Scout sheet formula</button>
+    </div>
     <div class="card">
       <div class="k">How it works</div>
-      <div class="note">Open any YouTube channel or video. The Sponsorprint button in the bottom right shows whether a print exists. Nothing is scanned until you click it.</div>
+      <div class="note">Open any YouTube channel or video, or any Instagram profile. The Sponsorprint button in the bottom right shows whether a print exists. Nothing is scanned until you click it.</div>
     </div>
     <div id="msg"></div>
   </div>

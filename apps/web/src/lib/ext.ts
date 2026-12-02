@@ -1,11 +1,11 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { supabaseAdmin } from "@/lib/supabase";
-import type { DealType } from "@creatorlens/engine";
+import { isIgProfileHandle, type DealType } from "@creatorlens/engine";
 import { aggregateDeals, type ExtBrand } from "@/lib/ext-agg";
 export type { ExtBrand } from "@/lib/ext-agg";
 
-// Shared helpers for the Sponsorprint for YouTube extension: creator lookup that
-// costs no YouTube quota, the brand rows a print shows, and the sheet feed token.
+// Shared helpers for the Sponsorprint Chrome extension (YouTube and Instagram): creator lookup
+// that costs no platform quota, the brand rows a print shows, and the sheet feed token.
 
 const APP = "https://sponsorprint.com";
 const esc = (s: string) => s.replace(/[\\%_]/g, (m) => `\\${m}`);
@@ -17,6 +17,26 @@ export function cleanRef(raw: unknown) {
   let s = String(raw || "").trim();
   try { s = decodeURIComponent(s); } catch { /* keep as typed */ }
   return s.replace(/^@/, "").replace(/^https?:\/\/(www\.|m\.)?youtube\.com\//, "").replace(/^(channel|c|user)\//, "").replace(/^@/, "").replace(/[/?#].*$/, "").slice(0, 80);
+}
+
+/** Clean an Instagram handle or profile link the extension read off the page. Empty when it is not a profile. */
+export function cleanIgRef(raw: unknown) {
+  let s = String(raw || "").trim();
+  try { s = decodeURIComponent(s); } catch { /* keep as typed */ }
+  s = s.replace(/^https?:\/\/(www\.|m\.)?instagram\.com\//i, "").replace(/^@/, "").replace(/[/?#].*$/, "").toLowerCase();
+  return isIgProfileHandle(s) ? s : "";
+}
+
+/** Is this key's owner on the house team? The same rule as currentAccess().insider: house org
+ *  or admin, and never a roster creator. Scout mode in the extension is team-only. */
+export async function keyIsInsider(profileId: string): Promise<boolean> {
+  const admin = supabaseAdmin();
+  const { data: p } = await admin.from("profiles").select("role,plan,org_id").eq("id", profileId).maybeSingle();
+  if (!p || p.role === "creator") return false;
+  if (p.plan === "admin") return true;
+  if (!p.org_id) return false;
+  const { data: org } = await admin.from("orgs").select("is_house").eq("id", p.org_id).maybeSingle();
+  return !!org?.is_house;
 }
 
 /** Find a printed creator in the index by handle or channel id. Database only. */
@@ -77,3 +97,5 @@ export async function profileFromFeedToken(token: string) {
 }
 
 export const feedUrl = (userId: string, apiKey: string) => `${APP}/api/ext/feed?t=${feedToken(userId, apiKey)}`;
+/** The team's Scout sheet: every creator the extension found an email for. */
+export const scoutFeedUrl = (userId: string, apiKey: string) => `${feedUrl(userId, apiKey)}&scout=1`;

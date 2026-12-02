@@ -9,3 +9,4 @@ export * from "./scan";
 export * from "./salesnav";
 export * from "./titles";
 export * from "./dealtype";
+export * from "./bio-email";

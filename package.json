@@ -6,12 +6,13 @@
     "apps/*"
   ],
   "scripts": {
-    "test": "npm run test -w packages/engine",
+    "test": "npm run test -w packages/engine && npm run test:ext",
     "typecheck": "npm run typecheck -w packages/engine && npm run typecheck -w apps/worker && npm run typecheck -w apps/web",
     "dev:web": "npm run dev -w apps/web",
     "dev:worker": "npm run dev -w apps/worker",
     "import:tracker": "tsx scripts/import-tracker.ts",
-    "sync:sheet": "tsx scripts/sync-sheet.ts"
+    "sync:sheet": "tsx scripts/sync-sheet.ts",
+    "test:ext": "node --test \"extensions/test/*.test.mjs\""
   },
   "devDependencies": {
     "tsx": "^4.19.2",

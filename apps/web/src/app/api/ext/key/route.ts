@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { currentProfile, supabaseAdmin } from "@/lib/supabase";
 import { feedUrl } from "@/lib/ext";
 
-// POST: the signed-in user's Sponsorprint key for the YouTube extension, plus their sheet feed link.
+// POST: the signed-in user's Sponsorprint key for the Chrome extension, plus their sheet feed link.
 // Reuses the current key (never rotates it, so anything else using it keeps working);
 // creates one only when the user has none.
 export async function POST() {

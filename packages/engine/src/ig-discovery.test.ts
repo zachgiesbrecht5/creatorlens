@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { captionMentions, linkedInstagram, authorFromOembed, pulseFrom } from "./instagram-client";
+import { captionMentions, linkedInstagram, authorFromOembed, pulseFrom, isIgProfileHandle } from "./instagram-client";
 
 describe("captionMentions", () => {
   it("pulls handles, lowercases, strips trailing dots, skips emails", () => {
@@ -77,4 +77,9 @@ describe("attribution fixes", () => {
     expect(yttp?.label).toBe("High");
     if (amazon) expect(amazon.label).toBe("Low");
   });
+});
+
+describe("isIgProfileHandle", () => {
+  it("accepts real handles", () => { for (const h of ["jane.doe", "@Jane_Doe", "a", "the.lead.lady"]) expect(isIgProfileHandle(h), h).toBe(true); });
+  it("rejects Instagram's own paths and junk", () => { for (const h of ["explore", "reels", "p", "direct", "accounts", "stories", "", "jane doe", "jane/doe", "a".repeat(31), null]) expect(isIgProfileHandle(h), String(h)).toBe(false); });
 });
