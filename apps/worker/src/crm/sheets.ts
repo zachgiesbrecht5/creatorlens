@@ -6,7 +6,7 @@
 // Each field is merged three ways against what that sheet said last time, so edits made in the app or
 // by the inbox reader survive until someone changes that cell. Nothing is ever written back to a sheet.
 import {
-  parseBookings, parseLedger, parseProjectTracker, matchCreator, linkRows, mergeFromSource, ledgerStage, dealStage, offBooks, monthsIn, monthLabel, addDays,
+  parseBookings, parseLedger, parseProjectTracker, matchCreator, linkRows, facetScore, mergeFromSource, ledgerStage, dealStage, offBooks, monthsIn, monthLabel, addDays, money, STAGES,
   type Facet,
 } from "@creatorlens/engine";
 import { googleToken, sheetTabs, sheetValues } from "./google";
@@ -27,7 +27,7 @@ function monthOf(d: Deal): string | null {
   const any = d.due_at || d.go_live_at;
   return any ? any.slice(0, 7) + "-01" : null;
 }
-const facetOf = (d: Deal) => ({ id: d.id, brand: d.brand, month: d.project_month || monthOf(d), amount: d.brand_rate });
+const facetOf = (d: Deal) => ({ id: d.id, brand: d.brand, month: d.project_month || monthOf(d), amount: d.brand_rate, booked: d.booked_month });
 const k2 = (rosterId: string, key: string) => `${rosterId}|${key}`;
 
 async function syncSource(ctx: Ctx, deals: Deal[], source: Source, refCol: RefCol, rows: SourceRow[], opts: { initial: boolean; allKeys: Set<string> | null; staleFor?: (d: Deal) => boolean }) {
@@ -139,7 +139,7 @@ async function syncBookings(ctx: Ctx, deals: Deal[], token: string, unmatched: S
     const commission = b.commission != null && b.rate != null && b.commission <= b.rate * 0.5 ? b.commission : b.rate != null ? +(b.rate * cr).toFixed(2) : null;
     const next = { brand_rate: b.rate, currency: b.currency, booked_month: b.bookedMonth, commission, project_month: b.projectMonth };
     rows.push({
-      key: b.key, rosterId: who.id, facet: { brand: b.brand, month: b.projectMonth, amount: b.rate }, next, fill: ["brand_rate", "currency", "commission", "project_month"], allowCreate: b.bookedMonth >= cutoff,
+      key: b.key, rosterId: who.id, facet: { brand: b.brand, month: b.projectMonth, amount: b.rate, booked: b.bookedMonth }, next, fill: ["brand_rate", "currency", "commission", "project_month"], allowCreate: b.bookedMonth >= cutoff,
       create: { brand: b.brand, title: b.projectMonth ? `${monthLabel(b.projectMonth, true)} ${b.projectMonth.slice(0, 4)}` : b.monthText || null, status: "confirmed", visible: true, ...next, fee: b.rate != null && commission != null ? +(b.rate - commission).toFixed(2) : null, booked_at: !initial && b.bookedMonth >= recent ? now : null },
       // logging a deal under a bookings banner is the team saying it's booked
       after: (d, s) => ({
@@ -185,6 +185,80 @@ async function syncLedger(ctx: Ctx, deals: Deal[], token: string, unmatched: Set
   return { rows: read, ...st };
 }
 
+// ── the same deal, entered twice ──────────────────────────────────────────
+// A tracker row links to a deal the first time it's read. A pair that didn't match then (the brand written two
+// ways, USD in one tracker and CAD in the other, the work slipping a month) stays two deals: one stuck in Booked,
+// its twin already paid. This pass looks at those pairs again: a deal that came from one tracker alone, and that
+// nobody has changed by hand, folds into the deal the other trackers describe. Every fold is written to the kept
+// deal's history. crm.reconcile = "report" only logs what it would do; "off" skips the pass.
+const REFS: [RefCol, Source][] = [["tracker_ref", "tracker"], ["bookings_ref", "bookings"], ["ledger_ref", "ledger"]];
+const FILL = ["deliverables", "usage", "notes", "due_at", "go_live_at", "live_at", "live_url", "brand_rate", "fee", "commission", "net_terms", "invoice_sent_at", "payment_due_at", "brand_paid_at", "paid_at", "booked_month", "project_month", "ledger_status", "contact_email", "contact_name", "title"] as const;
+const STATUS_RANK = ["negotiating", "confirmed", "in_production", "delivered", "invoiced", "paid"];
+const RECONCILE_DEFAULT: "apply" | "report" | "off" = "report";
+const RECONCILE_MAX = 40;
+
+export async function reconcileDeals(ctx: Ctx, deals: Deal[]): Promise<number> {
+  const mode = (ctx.settings.reconcile as string) || RECONCILE_DEFAULT;
+  if (mode === "off") return 0;
+  const refsOf = (d: Deal) => REFS.filter(([c]) => d[c]);
+  const sourceOf = (d: Deal): Source | null => { const r = refsOf(d); return r.length === 1 ? r[0][1] : null; };
+  const lone = new Set(deals.filter((d) => { const src = sourceOf(d); return !!src && !offBooks(d) && !d.thread_id && d.source === (src === "tracker" ? "sheet" : src); }));
+  if (!lone.size) return 0;
+  // anything someone has changed by hand is theirs to merge, from the deal's own page
+  const ids = [...lone].map((d) => d.id);
+  for (let i = 0; i < ids.length; i += 150) {
+    const { data, error } = await ctx.sb.from("crm_events").select("project_id").eq("org_id", ctx.orgId).eq("source", "manual").in("project_id", ids.slice(i, i + 150));
+    if (error) { log("reconcile skipped", error.message); return 0; }
+    for (const e of data || []) { const d = deals.find((x) => x.id === e.project_id); if (d) lone.delete(d); }
+  }
+  // which of two is kept: the one further along, then the one with real money on it (ledger, then tracker), then the older
+  const weight = (d: Deal) => STAGES.indexOf(dealStage(d)) * 10 + ({ ledger: 3, tracker: 2, bookings: 1 }[sourceOf(d) || "bookings"] || 0);
+  const pairs: { dup: Deal; keep: Deal; s: number }[] = [];
+  for (const dup of lone) {
+    const [col] = refsOf(dup)[0];
+    for (const keep of deals) {
+      if (keep === dup || keep.roster_creator_id !== dup.roster_creator_id || keep[col] || offBooks(keep)) continue;
+      if (lone.has(keep) && (weight(keep) < weight(dup) || (weight(keep) === weight(dup) && keep.created_at > dup.created_at))) continue;
+      const s = facetScore(facetOf(dup), facetOf(keep));
+      if (s >= 0.72) pairs.push({ dup, keep, s });
+    }
+  }
+  if (!pairs.length) return 0;
+  pairs.sort((a, b) => b.s - a.s);
+  const done = new Set<string>(); let n = 0;                      // deals already folded away, or already used as the kept side
+  const tell = (d: Deal) => `"${d.brand}" ${d.project_month ? monthLabel(d.project_month) : d.booked_month ? `booked ${monthLabel(d.booked_month)}` : "no month"} ${money(d.brand_rate, d.currency || "USD") || "no amount"} [${refsOf(d).map(([, x]) => x).join("+") || "no tracker"}, ${dealStage(d)}]`;
+  for (const { dup, keep, s } of pairs) {
+    if (n >= RECONCILE_MAX) break;
+    if (done.has(dup.id) || done.has(keep.id)) continue;
+    const [col, src] = refsOf(dup)[0];
+    if (keep[col]) continue;
+    done.add(dup.id); done.add(keep.id);
+    if (mode !== "apply") { log("same deal?", `${tell(dup)} -> ${tell(keep)} ${s} (${ctx.rosterById.get(dup.roster_creator_id)?.name || ""})`); n++; continue; }
+    const move: Record<string, unknown> = { [col]: dup[col] };
+    const snaps = { ...(keep.snaps || {}) }; if (dup.snaps?.[src]) snaps[src] = dup.snaps[src];
+    for (const k of FILL) if ((keep[k] == null || keep[k] === "") && dup[k] != null && dup[k] !== "") move[k] = dup[k];
+    if (dup.booked_at && (!keep.booked_at || dup.booked_at < keep.booked_at)) move.booked_at = dup.booked_at;
+    if (STATUS_RANK.indexOf(dup.status) > STATUS_RANK.indexOf(keep.status)) { move.status = dup.status; if (dup.status !== "negotiating") move.visible = true; }
+    const was = tell(dup);
+    // each tracker row belongs to one deal: let go of the link, hand it over, then drop the duplicate
+    const { error: e1 } = await ctx.sb.from("projects").update({ [col]: null }).eq("id", dup.id);
+    if (e1) { log("merge failed", dup.brand, e1.message); continue; }
+    if (!(await patchDeal(ctx, keep, { ...move, snaps }))) { await ctx.sb.from("projects").update({ [col]: dup[col] }).eq("id", dup.id); continue; }
+    await Promise.all([
+      ctx.sb.from("crm_events").update({ project_id: keep.id }).eq("project_id", dup.id),
+      ctx.sb.from("crm_calls").update({ project_id: keep.id }).eq("project_id", dup.id),
+      ctx.sb.from("crm_threads").update({ project_id: keep.id }).eq("project_id", dup.id),
+    ]);
+    const { error: e3 } = await ctx.sb.from("projects").delete().eq("id", dup.id);
+    if (e3) { log("merge left a duplicate", dup.brand, e3.message); continue; }
+    deals.splice(deals.indexOf(dup), 1);
+    await logEvent(ctx, { source: "system", ref: `merge:${dup.id}`, kind: "edit", deal: keep, summary: `Matched with "${dup.brand}" in ${LABEL[src]}: the same deal, written two ways`, payload: { merged: { id: dup.id, brand: dup.brand, rate: dup.brand_rate, currency: dup.currency, month: dup.project_month, source: src }, score: s } });
+    log("merged", `${was} -> ${tell(keep)} ${s}`);
+    n++;
+  }
+  return mode === "apply" ? n : 0;
+}
+
 /** One pass over all three trackers. Safe to run as often as you like; each sheet is read once per pass. */
 export async function syncCrmSheets(ctx: Ctx, deals: Deal[]): Promise<boolean> {
   const g = await googleToken(ctx.sb, ctx.mailboxUserId);
@@ -200,6 +274,8 @@ export async function syncCrmSheets(ctx: Ctx, deals: Deal[]): Promise<boolean> {
     sheets_checked_at: now, sheets_note: err, sheets_unmatched: [...unmatched].filter((n) => !ignored.has(n)).slice(0, 20),
     ...(ledger && !(ledger as any).error ? { ledger_synced_at: now } : {}), ...(bookings && !(bookings as any).error ? { bookings_synced_at: now } : {}), ...(!err ? { sheets_synced_at: now } : {}),
   });
-  log("sheets", JSON.stringify({ trackers, ledger, bookings, unmatched: [...unmatched] }));
+  let merged = 0;
+  if (!err) { try { merged = await reconcileDeals(ctx, deals); } catch (e: any) { log("reconcile failed", String(e?.message || e).slice(0, 200)); } }
+  log("sheets", JSON.stringify({ trackers, ledger, bookings, ...(merged ? { merged } : {}), unmatched: [...unmatched] }));
   return !err;
 }

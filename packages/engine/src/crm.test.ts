@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   dealStage, offBooks, ledgerStage, brandCore, brandSimilarity, parseMoney, parseNetTerms, parseSheetDate, monthsIn, monthNear, matchCreator,
-  parseBookings, parseLedger, facetScore, linkRows, mergeFromSource, unquote, parseOffer, acceptanceSignal, parseWise, parseIcs,
+  parseBookings, parseLedger, facetScore, brandLoose, linkRows, mergeFromSource, unquote, parseOffer, acceptanceSignal, parseWise, parseIcs,
   occurrences, weekStart, eventEffect, dealForEvent, parseProjectTracker, localDate, findCreators, subjectBrand, cleanSubject, isOfferSubject, computeNudges, parseInviteSubject, monthStart,
   type RosterLite, type NudgeDeal,
 } from "./crm";
@@ -194,6 +194,49 @@ describe("linking tracker rows to deals", () => {
   it("each deal is taken once", () => {
     const m = linkRows([{ brand: "50% - Starbucks", month: "2026-08-01", amount: 25000 }, { brand: "25% - Starbucks", month: "2026-08-01", amount: 12500 }], [{ id: "sb", brand: "Starbucks", month: "2026-08-01", amount: 50000 }]);
     expect([...m.values()]).toEqual(["sb"]);
+  });
+  it("the same money written in the other currency is the same deal", () => {
+    // booked in USD in one tracker, invoiced in CAD in the other
+    expect(facetScore({ brand: "Herschel", month: "2026-09-01", amount: 2526, booked: "2026-09-01" }, { brand: "Herschel", month: "2026-09-01", amount: 3500 })).toBeGreaterThanOrEqual(0.72);
+    expect(facetScore({ brand: "Hello Klean", month: "2026-07-01", amount: 1083, booked: "2026-07-01" }, { brand: "HelloKlean", month: "2026-07-01", amount: 1500 })).toBeGreaterThanOrEqual(0.72);
+    expect(facetScore({ brand: "Uniqlo", month: "2026-12-01", amount: 2100 }, { brand: "Uniqlo", month: "2026-12-01", amount: 3000 })).toBeGreaterThanOrEqual(0.72);
+    // but not when the brand is only a loose match, and not a different amount altogether
+    expect(facetScore({ brand: "Poka Syrup", month: "2026-06-01", amount: 1800 }, { brand: "POCA", month: "2026-06-01", amount: 2500 })).toBe(0);
+    expect(facetScore({ brand: "Quo", month: "2026-11-01", amount: 750 }, { brand: "Quo", month: "2026-10-01", amount: 4000 })).toBe(0);
+  });
+  it("loosely written brands link only when the money agrees exactly", () => {
+    expect(facetScore({ brand: "Poka Syrup", month: "2026-06-01", amount: 2500, booked: "2026-06-01" }, { brand: "POCA", month: "2026-07-01", amount: 2500 })).toBeGreaterThanOrEqual(0.72);
+    expect(facetScore({ brand: "NY State Dairy", month: "2026-06-01", amount: 1350, booked: "2026-06-01" }, { brand: "NYS Dairy", month: "2026-07-01", amount: 1350 })).toBeGreaterThanOrEqual(0.72);
+    expect(facetScore({ brand: "Vivienne Sober Paris", month: "2026-09-01", amount: 6000, booked: "2026-09-01" }, { brand: "VSP", month: "2026-11-01", amount: 6000 })).toBeGreaterThanOrEqual(0.72);
+    expect(brandLoose("Vivienne Sober Paris", "VSP")).toBeGreaterThanOrEqual(0.7);
+    expect(brandLoose("Pure Earth", "Pura Vida")).toBe(0);
+    expect(brandLoose("Saily", "Pacsun")).toBe(0);
+    expect(brandLoose("SecretLabs", "LVLUP")).toBe(0);
+    expect(facetScore({ brand: "Saily", month: "2026-09-01", amount: 800 }, { brand: "Pacsun", month: "2026-09-01", amount: 800 })).toBe(0);
+    expect(facetScore({ brand: "Poka Syrup", month: "2026-06-01", amount: 2500 }, { brand: "Milk50", month: "2026-07-01", amount: 2500 })).toBe(0);
+  });
+  it("work that slipped later than booked still links; an earlier deal with the same brand doesn't", () => {
+    const booking = { brand: "Ethos", month: "2026-10-01", amount: 9500, booked: "2026-10-01" };
+    expect(facetScore(booking, { brand: "Ethos Life Insurance", month: "2026-12-01", amount: 9500 })).toBeGreaterThanOrEqual(0.72);
+    expect(facetScore({ brand: "Ethos Life Insurance", month: "2026-12-01", amount: 9500 }, booking)).toBeGreaterThanOrEqual(0.72);
+    expect(facetScore(booking, { brand: "Ethos Life Insurance", month: "2026-03-01", amount: 9500 })).toBe(0);
+    // a repeat booking in December is not October's finished deal
+    expect(facetScore({ brand: "Pure Earth", month: "2026-12-01", amount: 2000, booked: "2026-12-01" }, { brand: "PureEarth", month: "2026-10-01", amount: 2000 })).toBe(0);
+    // slipped months need the money to agree: an unknown amount isn't enough
+    expect(facetScore(booking, { brand: "Ethos Life Insurance", month: "2026-12-01", amount: null })).toBe(0);
+    // two plain tracker rows two months apart are still two deals
+    expect(facetScore({ brand: "Kroger", month: "2026-10-01", amount: 2500 }, { brand: "Kroger", month: "2026-12-01", amount: 2500 })).toBe(0);
+  });
+  it("a booking with no project month goes by when it was booked", () => {
+    const booking = { brand: "Rascals", month: null, amount: 14000, booked: "2026-12-01" };
+    expect(facetScore(booking, { brand: "Rascals", month: "2027-01-01", amount: 14000 })).toBeGreaterThanOrEqual(0.72);
+    expect(facetScore(booking, { brand: "Rascals", month: "2026-05-01", amount: 14000 })).toBe(0);
+    expect(facetScore({ brand: "Rascals", month: null, amount: 14000 }, { brand: "Rascals", month: "2026-05-01", amount: 14000 })).toBeGreaterThanOrEqual(0.72);
+  });
+  it("a slipped match never beats the exact month when both are on offer", () => {
+    const deals = [{ id: "dec", brand: "Ethos Life Insurance", month: "2026-12-01", amount: 9500 }, { id: "oct", brand: "Ethos Life Insurance", month: "2026-10-01", amount: 9500 }];
+    const m = linkRows([{ brand: "Ethos", month: "2026-10-01", amount: 9500, booked: "2026-10-01" }], deals);
+    expect(m.get(0)).toBe("oct");
   });
 });
 

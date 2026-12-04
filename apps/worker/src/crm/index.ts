@@ -14,6 +14,9 @@ let busy = false;
 
 async function lease(ctx: Ctx, minutes: number): Promise<boolean> {
   const now = String(Date.now()).padStart(15, "0"), until = String(Date.now() + minutes * 60e3).padStart(15, "0");
+  // one statement that touches only the lease keys, so nothing the app saved a moment ago is written over
+  const viaFn = await ctx.sb.rpc("crm_lease", { p_org: ctx.orgId, p_by: ME, p_now: now, p_until: until });
+  if (!viaFn.error && typeof viaFn.data === "boolean") { if (viaFn.data) ctx.settings = { ...ctx.settings, lease_until: until, lease_by: ME }; return viaFn.data; }
   const { data, error } = await ctx.sb.from("orgs").update({ crm: { ...ctx.settings, lease_until: until, lease_by: ME } }).eq("id", ctx.orgId).or(`crm->>lease_until.is.null,crm->>lease_until.lt.${now},crm->>lease_by.eq.${ME}`).select("id");
   if (error) { log("lease failed", error.message); return false; }
   if (data?.length) { ctx.settings = { ...ctx.settings, lease_until: until, lease_by: ME }; return true; }

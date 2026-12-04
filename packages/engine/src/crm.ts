@@ -372,26 +372,72 @@ export function parseProjectTracker(values: string[][], todayIso: string): Track
 }
 
 // ── linking rows from different trackers to one deal ──────────────────────
-export type Facet = { brand: string; month: string | null; amount: number | null };
-function monthScore(a: string | null, b: string | null): number {
-  if (!a || !b) return 0.6;
-  const d = Math.abs(monthIndex(a) - monthIndex(b));
-  return d === 0 ? 1 : d === 1 ? 0.55 : -1;
+/** What one tracker says about a deal. `booked` is the month it was filed under in the Brand Deal Tracker, when that's where it comes from. */
+export type Facet = { brand: string; month: string | null; amount: number | null; booked?: string | null };
+
+function editDistance(a: string, b: string): number {
+  const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let diag = prev[0]; prev[0] = i;
+    for (let j = 1; j <= b.length; j++) { const keep = prev[j]; prev[j] = Math.min(prev[j] + 1, prev[j - 1] + 1, diag + (a[i - 1] === b[j - 1] ? 0 : 1)); diag = keep; }
+  }
+  return prev[b.length];
 }
+const isSubsequence = (short: string, long: string) => { let i = 0; for (const ch of long) if (ch === short[i]) i++; return i === short.length; };
+/**
+ * The ways the same brand gets written differently from one tracker to the next, too loose to trust on their own
+ * and only used once the money already agrees: an acronym ("VSP" for Vivienne Sober Paris), a squeezed name
+ * ("NYS Dairy" for NY State Dairy), a one-letter slip in a short name ("Poca" for Poka Syrup).
+ */
+export function brandLoose(a: unknown, b: unknown): number {
+  const ca = brandCore(a), cb = brandCore(b); const ka = crmKey(ca), kb = crmKey(cb);
+  if (!ka || !kb) return 0;
+  const words = (t: string) => stripAccents(t).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const wa = words(ca), wb = words(cb); const initials = (w: string[]) => w.map((x) => x[0]).join("");
+  if ((wb.length >= 3 && ka === initials(wb)) || (wa.length >= 3 && kb === initials(wa))) return 0.8;
+  const [sh, lo] = ka.length <= kb.length ? [ka, kb] : [kb, ka];
+  if (sh.length >= 6 && sh.length / lo.length >= 0.6 && sh.slice(0, 2) === lo.slice(0, 2) && isSubsequence(sh, lo)) return 0.72;
+  const fa = wa[0] || "", fb = wb[0] || "";
+  if ((wa.length === 1 || wb.length === 1) && fa.length >= 4 && fb.length >= 4 && fa[0] === fb[0] && Math.abs(fa.length - fb.length) <= 1 && editDistance(fa, fb) <= 1) return 0.7;
+  return 0;
+}
+
+/** 1 same month, 0.55 next door, 0.4 slipped later than planned, 0.6 can't tell, -1 not the same deal. */
+function monthScore(a: Facet, b: Facet): number {
+  if (a.month && b.month) {
+    const d = Math.abs(monthIndex(a.month) - monthIndex(b.month));
+    if (d <= 1) return d === 0 ? 1 : 0.55;
+    // the month a booking planned for against the month the work was really delivered or invoiced: work slips later, never earlier
+    const slipped = (plan: Facet, real: Facet) => { if (!plan.booked || real.booked) return false; const late = monthIndex(real.month!) - monthIndex(plan.booked); return late >= 0 && late <= 4 && monthIndex(real.month!) > monthIndex(plan.month!); };
+    return slipped(a, b) || slipped(b, a) ? 0.4 : -1;
+  }
+  // no project month on one side: go by when it was booked, if that much is known
+  const [x, y] = a.month ? [b, a] : [a, b];
+  if (x.booked && y.month) { const late = monthIndex(y.month) - monthIndex(x.booked); return late >= -1 && late <= 4 ? 0.6 : -1; }
+  if (x.booked && y.booked) return Math.abs(monthIndex(x.booked) - monthIndex(y.booked)) <= 1 ? 0.6 : -1;
+  return 0.6;
+}
+/** 1 same amount, 0.8 sales tax on one side, 0.7 the same money in the other currency, 0.45 a split payment, 0.6 can't tell, -1 different money. */
 function amountScore(a: number | null, b: number | null): number {
   if (a == null || b == null) return 0.6;
   const near = (x: number, y: number) => Math.abs(x - y) <= Math.max(1, Math.max(x, y) * 0.03);
   if (near(a, b)) return 1;
   const [lo, hi] = a < b ? [a, b] : [b, a];
   if (near(lo * 1.13, hi) || near(lo * 1.05, hi) || near(lo * 1.15, hi)) return 0.8;                 // sales tax on one side
+  if (hi > 0 && lo / hi >= 0.69 && lo / hi <= 0.765) return 0.7;                                     // one tracker in USD, the other in CAD
   if ([0.25, 1 / 3, 0.5, 2 / 3, 0.75].some((f) => near(hi * f, lo))) return 0.45;                   // a split payment of the same deal
   return -1;
 }
-/** 0..1 that two tracker rows are the same deal. Different amounts or months two apart never link. */
+/**
+ * 0..1 that two tracker rows are the same deal. Different money never links; nor do months two apart, unless
+ * it's a booking whose work slipped later and the money still agrees.
+ */
 export function facetScore(a: Facet, b: Facet): number {
-  const bs = brandSimilarity(a.brand, b.brand); if (bs < 0.7) return 0;
-  const ms = monthScore(a.month, b.month); if (ms < 0) return 0;
   const as = amountScore(a.amount, b.amount); if (as < 0) return 0;
+  let bs = brandSimilarity(a.brand, b.brand);
+  if (bs < 0.7) { bs = as >= 1 ? brandLoose(a.brand, b.brand) : 0; if (bs < 0.7) return 0; }
+  const ms = monthScore(a, b); if (ms < 0) return 0;
+  if (ms === 0.4 && as < 0.7) return 0;
   return +(bs * 0.5 + ms * 0.28 + as * 0.22).toFixed(3);
 }
 /** Best one-to-one pairing between new rows and existing deals (same creator): highest scores are paired first. */
