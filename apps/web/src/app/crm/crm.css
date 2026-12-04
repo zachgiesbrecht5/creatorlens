@@ -223,7 +223,7 @@ body:has(.crm) ::selection { background: #2f5bff; color: #fff; }
 /* ── leaderboard: the week as tapes, one per person ── */
 .lb-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 .lb-head h1 { font-size: 26px; font-weight: 600; letter-spacing: -.03em; color: #fff; }
-.lb-head p { margin-top: 3px; font-size: 13.5px; color: #9aa2af; }
+.lb-head p { margin-top: 3px; max-width: 80ch; font-size: 13.5px; line-height: 1.5; color: #9aa2af; }
 .tapes { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 0 14px; padding: 0 14px; align-items: start; }
 .desk-in.lb { min-width: calc(var(--cols) * 250px); max-width: calc(var(--cols) * 340px); }
 .tape { position: relative; margin: -5px 8px 0; padding: 18px 13px 16px; background: var(--paper); color: var(--ink); font-family: var(--mono); font-size: 11.5px;

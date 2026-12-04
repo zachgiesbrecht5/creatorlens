@@ -31,7 +31,7 @@ export default async function Leaderboard({ searchParams }: { searchParams: Prom
     <>
       <CrmTop tab="leaderboard" status={data.status} />
       <div className="lb-head">
-        <div><h1>{back === 0 ? "Booked this week" : back === 1 ? "Booked last week" : `Booked the week of ${day(wsDay)}`}</h1><p>A deal counts the day the creator says yes or it's filed in the Brand Deal Tracker. Credit goes to whoever owns the deal.</p></div>
+        <div><h1>{back === 0 ? "Booked this week" : back === 1 ? "Booked last week" : `Booked the week of ${day(wsDay)}`}</h1><p>A deal counts the day the creator says yes or it's filed in the Brand Deal Tracker. Credit goes to whoever owns the deal.{back > 0 && !inWeek.length ? " The trackers don't record the day a deal was booked, so weeks from before this board was switched on only show deals with a yes in email. The month totals below count everything." : ""}</p></div>
         <div style={{ display: "flex", gap: 8 }}>
           <Link className="crm-btn" href={`/crm/leaderboard?w=${back + 1}`}>Earlier week</Link>
           {back > 0 && <Link className="crm-btn" href={back === 1 ? "/crm/leaderboard" : `/crm/leaderboard?w=${back - 1}`}>Later week</Link>}
@@ -57,7 +57,7 @@ export default async function Leaderboard({ searchParams }: { searchParams: Prom
                   <i>{l.mine ? `for ${l.creatorFirst}` : "theirs"}</i><i className="amt">{l.bookedAt ? new Date(l.bookedAt).toLocaleDateString("en-US", { weekday: "short", timeZone: me.tz }) : ""}</i>
                 </div>
               ))}
-              {!t.lines.length && <div className="tape-none">Nothing booked yet {back === 0 ? "this week" : "that week"}</div>}
+              {!t.lines.length && <div className="tape-none">{back === 0 ? "Nothing booked yet this week" : "Nothing booked that week"}</div>}
               <div className="tape-sum"><span>TOTAL</span><b>{sums(t.lines.map((b) => ({ amount: b.rate, currency: b.currency })))}</b></div>
               <div className="tape-sub"><span>Rootfor keeps</span><span>{sums(t.lines.map((b) => ({ amount: b.commission, currency: b.currency })))}</span></div>
             </div>
