@@ -12,8 +12,10 @@ const rank = (s: Stage | null) => (s ? STAGES.indexOf(s) : -1);
 
 export type DealLike = {
   status?: string | null; live_at?: string | null; invoice_sent_at?: string | null;
-  brand_paid_at?: string | null; paid_at?: string | null; ledger_status?: string | null;
+  brand_paid_at?: string | null; paid_at?: string | null; ledger_status?: string | null; lost_reason?: string | null;
 };
+/** Taken off the board by hand, or folded into another deal. It stays off, whatever the trackers go on to say about its rows. */
+export const offBooks = (d: { lost_reason?: string | null }) => /^(removed|merged)\b/i.test(String(d.lost_reason || ""));
 
 /** What the Invoice + Payment Tracker's status column says, as a stage. */
 export function ledgerStage(raw: string | null | undefined): Stage | null {
@@ -28,6 +30,7 @@ export function ledgerStage(raw: string | null | undefined): Stage | null {
 
 /** A deal's stage is the furthest point any signal has reached: its own status, the dated facts, the ledger. */
 export function dealStage(d: DealLike): Stage {
+  if (offBooks(d)) return "lost";
   const s = String(d.status || "").toLowerCase();
   const fromLedger = ledgerStage(d.ledger_status);
   if (fromLedger === "lost") return "lost";

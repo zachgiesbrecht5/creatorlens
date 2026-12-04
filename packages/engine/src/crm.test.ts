@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  dealStage, ledgerStage, brandCore, brandSimilarity, parseMoney, parseNetTerms, parseSheetDate, monthsIn, monthNear, matchCreator,
+  dealStage, offBooks, ledgerStage, brandCore, brandSimilarity, parseMoney, parseNetTerms, parseSheetDate, monthsIn, monthNear, matchCreator,
   parseBookings, parseLedger, facetScore, linkRows, mergeFromSource, unquote, parseOffer, acceptanceSignal, parseWise, parseIcs,
   occurrences, weekStart, eventEffect, dealForEvent, parseProjectTracker, localDate, findCreators, subjectBrand, cleanSubject, isOfferSubject, computeNudges, parseInviteSubject, monthStart,
   type RosterLite, type NudgeDeal,
@@ -38,6 +38,13 @@ describe("stages", () => {
     expect(ledgerStage("Cancelled")).toBe("lost");
     expect(ledgerStage("")).toBeNull();
     expect(ledgerStage("Paid")).toBe("paid");
+  });
+  it("a deal taken off the board stays off, whatever its tracker rows say next", () => {
+    expect(dealStage({ status: "lost", lost_reason: "Removed", ledger_status: "Paid to Creator" })).toBe("lost");
+    expect(dealStage({ status: "paid", lost_reason: "Merged", paid_at: "2026-12-01" })).toBe("lost");
+    expect(dealStage({ status: "invoiced", lost_reason: "Creator passed" })).toBe("invoiced");
+    expect(offBooks({ lost_reason: "removed" })).toBe(true);
+    expect(offBooks({ lost_reason: null })).toBe(false);
   });
 });
 

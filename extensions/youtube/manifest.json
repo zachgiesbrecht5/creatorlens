@@ -1,12 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Sponsorprint for YouTube and Instagram",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "See which brands pay a creator. One click on a YouTube channel or Instagram profile pulls their Sponsorprint into your Google Sheet.",
   "icons": {"16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png"},
   "action": {"default_popup": "popup.html", "default_title": "Sponsorprint", "default_icon": {"16": "icons/16.png", "48": "icons/48.png"}},
   "background": {"service_worker": "background.js"},
-  "permissions": ["storage"],
+  "permissions": ["storage", "alarms"],
   "host_permissions": ["https://sponsorprint.com/*", "https://www.sponsorprint.com/*"],
   "content_scripts": [
     { "matches": ["https://www.youtube.com/*"], "js": ["content.js"], "run_at": "document_idle" },

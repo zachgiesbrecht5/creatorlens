@@ -53,8 +53,14 @@ export async function loadDeals(ctx: Ctx): Promise<Deal[]> {
 }
 const num = (v: unknown) => (v == null ? null : Number(v));
 
-/** Merge keys into orgs.crm (read-modify-write; the worker is the only writer of these keys). */
+/**
+ * Merge keys into orgs.crm. One statement in the database, so the app's own writes (goals, name matches,
+ * the push switch) and the worker's (cursors, notes, the lease) can't overwrite each other.
+ * Falls back to read-then-write if the merge function isn't there yet.
+ */
 export async function saveSettings(ctx: Ctx, patch: Record<string, unknown>) {
+  const { data: merged, error } = await ctx.sb.rpc("crm_settings_merge", { p_org: ctx.orgId, p_patch: patch });
+  if (!error && merged && typeof merged === "object") { ctx.settings = merged as Record<string, any>; return; }
   const { data } = await ctx.sb.from("orgs").select("crm").eq("id", ctx.orgId).single();
   const next = { ...(data?.crm || {}), ...patch };
   await ctx.sb.from("orgs").update({ crm: next }).eq("id", ctx.orgId);

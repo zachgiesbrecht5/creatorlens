@@ -25,7 +25,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
         <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230b0d12'/%3E%3Cpath d='M6.5 15.5c0-3.6 2.4-6.5 5.5-6.5s5.5 2.9 5.5 6.5' stroke='%23fff' stroke-width='1.7' stroke-linecap='round' fill='none'/%3E%3Cpath d='M9.2 16.5c0-2 1.3-3.6 2.8-3.6s2.8 1.6 2.8 3.6' stroke='%23fff' stroke-width='1.7' stroke-linecap='round' fill='none'/%3E%3Cpath d='M12 17.5v-1.2' stroke='%232f5bff' stroke-width='1.9' stroke-linecap='round'/%3E%3C/svg%3E" />
       </head>
       <body>
@@ -45,6 +45,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 </>
               ) : profile ? (
                 <>
+                  {(profile.plan === "admin" || profile.plan === "team") && <NavLink href="/crm">Deals</NavLink>}
                   <NavLink href="/">Print</NavLink>
                   <NavLink href="/brands">Brands</NavLink>
                   <NavLink href="/creators">My creators</NavLink>

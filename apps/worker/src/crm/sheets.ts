@@ -6,7 +6,7 @@
 // Each field is merged three ways against what that sheet said last time, so edits made in the app or
 // by the inbox reader survive until someone changes that cell. Nothing is ever written back to a sheet.
 import {
-  parseBookings, parseLedger, parseProjectTracker, matchCreator, linkRows, mergeFromSource, ledgerStage, dealStage, monthsIn, monthLabel, addDays,
+  parseBookings, parseLedger, parseProjectTracker, matchCreator, linkRows, mergeFromSource, ledgerStage, dealStage, offBooks, monthsIn, monthLabel, addDays,
   type Facet,
 } from "@creatorlens/engine";
 import { googleToken, sheetTabs, sheetValues } from "./google";
@@ -56,7 +56,7 @@ async function syncSource(ctx: Ctx, deals: Deal[], source: Source, refCol: RefCo
     const fresh: SourceRow[] = [];
     for (const row of list) { const d = byKey.get(k2(rosterId, row.key)); if (d) await write(d, row, false); else fresh.push(row); }
     if (!fresh.length) continue;
-    const free = deals.filter((d) => d.roster_creator_id === rosterId && !d[refCol]);
+    const free = deals.filter((d) => d.roster_creator_id === rosterId && !d[refCol] && !offBooks(d));
     const links = linkRows(fresh.map((r) => r.facet), free.map(facetOf));
     for (let i = 0; i < fresh.length; i++) {
       const row = fresh[i]; const id = links.get(i); const d = id ? free.find((x) => x.id === id) : null;

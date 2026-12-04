@@ -76,3 +76,9 @@ Limits worth knowing:
 
 ## Tests
 `npm run test:ext` runs the page-reading rules in `extensions/test/` (no browser needed).
+
+## Needs you (Rootfor team only)
+Once connected, the icon shows how many things need you (a late payment, overdue content, a creator
+with nothing booked next month, a deal waiting for a yes), and the popup lists them. It asks
+Sponsorprint every ten minutes. Clicking one opens it in your deals.
+

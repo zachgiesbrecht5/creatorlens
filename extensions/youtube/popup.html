@@ -18,6 +18,10 @@
   .row{display:flex;gap:8px}.row>*{flex:1}
   .note{font-size:11.5px;color:#5b6472}
   #msg{font-size:12px;min-height:16px}
+  .need{display:block;width:100%;text-align:left;background:#fbfbf8;border:0;border-left:4px solid #2f5bff;border-radius:2px 6px 6px 2px;padding:7px 9px;margin-top:6px;font:600 12.5px/1.3 Inter,system-ui,sans-serif;color:#0b0d12}
+  .need[data-sev="3"]{border-left-color:#c8362e}.need[data-sev="2"]{border-left-color:#ffb454}
+  .need small{display:block;margin-top:2px;font:400 10.5px 'JetBrains Mono',ui-monospace,monospace;color:#5b6472}
+  .need:hover{background:#f0efe9}
 </style>
 </head>
 <body>
@@ -34,6 +38,11 @@
       <div id="connectedBox" style="display:none;margin-top:8px" class="row">
         <button class="gh" id="disconnect">Disconnect</button>
       </div>
+    </div>
+    <div class="card" id="needsBox" style="display:none">
+      <div class="k">Needs you</div>
+      <div id="needsList"></div>
+      <button class="gh" id="openDeals" style="width:100%;margin-top:8px">Open your deals</button>
     </div>
     <div class="card" id="sheetBox" style="display:none">
       <div class="k">Google Sheet</div>

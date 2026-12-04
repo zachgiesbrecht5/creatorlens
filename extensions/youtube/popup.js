@@ -20,6 +20,21 @@ async function refresh() {
   $("scoutBox").style.display = scout ? "block" : "none";
   $("copyScout").style.display = scoutFeed ? "block" : "none";
   if (scout) paintScout(scoutLive(await chrome.storage.local.get(["scoutOn", "scoutOnAt"])));
+  paintNeeds(on ? (await send({ type: "needs" }))?.needs : null);
+}
+// Rootfor team: what needs you, straight from your deals. The server decides who sees this.
+function paintNeeds(n) {
+  $("needsBox").style.display = n ? "block" : "none";
+  if (!n) return;
+  const list = $("needsList"); list.textContent = "";
+  if (!n.items.length) { const p = document.createElement("div"); p.className = "note"; p.textContent = "Nothing needs you right now."; list.appendChild(p); return; }
+  for (const it of n.items) {
+    const b = document.createElement("button"); b.className = "need"; b.dataset.sev = String(it.severity || 1); b.textContent = it.title;
+    if (it.detail) { const s = document.createElement("small"); s.textContent = it.detail; b.appendChild(s); }
+    b.addEventListener("click", () => send({ type: "openUrl", url: it.url }));
+    list.appendChild(b);
+  }
+  if (n.more) { const p = document.createElement("div"); p.className = "note"; p.style.marginTop = "6px"; p.textContent = `and ${n.more} more`; list.appendChild(p); }
 }
 // Scout switches itself off two hours after it was switched on (the page script enforces the same rule).
 const SCOUT_MAX_MS = 2 * 60 * 60 * 1000;
@@ -30,6 +45,7 @@ function paintScout(isOn) {
 }
 
 $("openConnect").addEventListener("click", () => send({ type: "open" }));
+$("openDeals").addEventListener("click", () => send({ type: "openUrl", url: "https://sponsorprint.com/crm" }));
 $("saveKey").addEventListener("click", async () => {
   const r = await send({ type: "setKey", key: $("key").value });
   say(r?.ok ? "Connected." : r?.error || "Could not connect", !r?.ok);

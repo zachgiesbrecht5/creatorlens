@@ -30,8 +30,29 @@ async function ping() {
   return r;
 }
 
+// ── Needs you (Rootfor team): a count on the icon, the list in the popup ──
+// Asks Sponsorprint every ten minutes what needs this person (a late payment, overdue content, a creator
+// with an empty month, a deal waiting for a yes). Titles only; nothing about the page you are on is sent.
+const NEEDS_ALARM = "sp-needs";
+async function refreshNeeds() {
+  const { spKey } = await get("spKey");
+  if (!spKey) { await set({ spNeeds: null }); chrome.action.setBadgeText({ text: "" }); return null; }
+  const r = await call("GET", { path: "needs" });
+  if (!r.ok || !r.team) { if (r.ok || r.status === 404) await set({ spNeeds: null }); chrome.action.setBadgeText({ text: "" }); return r; }
+  await set({ spNeeds: { at: Date.now(), count: r.count || 0, items: r.items || [], more: r.more || 0 } });
+  chrome.action.setBadgeBackgroundColor({ color: r.urgent ? "#c8362e" : "#2f5bff" });
+  chrome.action.setBadgeText({ text: r.count ? String(Math.min(99, r.count)) : "" });
+  return r;
+}
+const armNeeds = () => chrome.alarms.create(NEEDS_ALARM, { periodInMinutes: 10, delayInMinutes: 0.2 });
+chrome.runtime.onInstalled.addListener(armNeeds);
+chrome.runtime.onStartup.addListener(armNeeds);
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === NEEDS_ALARM) refreshNeeds(); });
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
+    if (msg?.type === "needs") { await refreshNeeds(); const { spNeeds } = await get("spNeeds"); return { ok: true, needs: spNeeds || null }; }
+    if (msg?.type === "openUrl") { const u = String(msg.url || ""); if (/^https:\/\/(www\.)?sponsorprint\.com\//.test(u)) await chrome.tabs.create({ url: u }); return { ok: true }; }
     if (msg?.type === "status") {
       const { spKey, spEmail, spFeed, spIg, spScout, spScoutFeed, spScoutAt } = await get(["spKey", "spEmail", "spFeed", "spIg", "spScout", "spScoutFeed", "spScoutAt"]);
       // Ask the server when the page wants a live check, or when what we know about it is missing or stale.
@@ -53,7 +74,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       if (!r.ok) { if (old) await set({ spKey: old }); else await chrome.storage.local.remove("spKey"); return { ok: false, error: r.error }; }
       return { ok: true, email: r.email };
     }
-    if (msg?.type === "disconnect") { await chrome.storage.local.remove(["spKey", "spEmail", "spFeed", "spIg", "spScout", "spScoutFeed", "spScoutAt"]); return { ok: true }; }
+    if (msg?.type === "disconnect") { await chrome.storage.local.remove(["spKey", "spEmail", "spFeed", "spIg", "spScout", "spScoutFeed", "spScoutAt", "spNeeds"]); chrome.action.setBadgeText({ text: "" }); return { ok: true }; }
     const ig = msg?.platform === "instagram" ? { platform: "instagram" } : {};
     // Badge + results for one creator. Reads Sponsorprint's database only: no YouTube or Instagram quota.
     if (msg?.type === "check") return call("GET", { query: { ...ig, handle: String(msg.handle || ""), ...(msg.job ? { job: String(msg.job) } : {}) } });
