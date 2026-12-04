@@ -6,7 +6,7 @@
 
 html:has(.crm) { background: #0b0d12; }
 body:has(.crm) { background: #0b0d12; color: #e9ebef; }
-body:has(.crm) > header { background: rgba(11, 13, 18, .86); border-color: rgba(255, 255, 255, .08); }
+body:has(.crm) > header { background: rgba(11, 13, 18, .94); border-color: rgba(255, 255, 255, .08); }
 body:has(.crm) > header nav a, body:has(.crm) > header nav button, body:has(.crm) > header .nav-more-btn { color: #9aa2af; }
 body:has(.crm) > header nav a:hover, body:has(.crm) > header nav button:hover, body:has(.crm) > header .nav-more-btn:hover, body:has(.crm) > header .nav-more-btn.is-open { background: rgba(255, 255, 255, .07); color: #fff; }
 body:has(.crm) > header a > span { color: #fff; }
