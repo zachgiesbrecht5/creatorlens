@@ -18,8 +18,12 @@ async function accessToken(refreshToken: string): Promise<string | null> {
 export async function syncProjectSheets(sb: SupabaseClient): Promise<number> {
   const hourAgo = new Date(Date.now() - 3600e3).toISOString();
   const { data: rows } = await sb.from("roster_creators").select("id,user_id,name,project_sheet_id,project_sheet_synced_at").not("project_sheet_id", "is", null).or(`project_sheet_synced_at.is.null,project_sheet_synced_at.lt.${hourAgo}`).limit(30);
+  // The house roster's trackers are read by the CRM pass (crm/sheets.ts), which links them to the other trackers' rows.
+  const { data: house } = await sb.from("orgs").select("owner_id,crm").eq("is_house", true).limit(1).maybeSingle();
+  const crmOwner = house?.crm && Object.keys(house.crm).length ? house.owner_id : null;
   let total = 0;
   for (const r of rows || []) {
+    if (crmOwner && r.user_id === crmOwner) continue;
     const note = async (n: string) => sb.from("roster_creators").update({ project_sheet_note: n, project_sheet_synced_at: new Date().toISOString() }).eq("id", r.id);
     const { data: gc } = await sb.from("google_connections").select("refresh_token").eq("user_id", r.user_id).maybeSingle();
     if (!gc?.refresh_token) { await note("Connect Gmail (with the sheet permission) to sync"); continue; }
@@ -33,7 +37,7 @@ export async function syncProjectSheets(sb: SupabaseClient): Promise<number> {
     if (values.length < 2) { await note("Sheet is empty"); continue; }
     const hdr = values[0].map((h) => String(h).toLowerCase().trim());
     const col = (re: RegExp, fb: number) => { const i = hdr.findIndex((h) => re.test(h)); return i >= 0 ? i : fb; };
-    const c = { brand: col(/^brand/, 0), month: col(/month/, 1), deliv: col(/deliverable/, 2), stage: col(/stage/, 3), due: col(/due/, 4), live: col(/live/, 5), progress: col(/progress|status/, 6), rate: col(/^rate \(|^rate$|brand rate|gross/, 7), net: col(/rate to|net|payout/, 8), notes: col(/note/, 9) };
+    const c = { brand: col(/^brand/, 0), month: col(/month/, 1), deliv: col(/deliverable/, 2), stage: col(/stage/, 3), due: col(/due/, 4), live: col(/^(go[\s-]?)?live\b|live date|post(ing)? date/, 5), progress: col(/progress|status/, 6), rate: col(/^rate \(|^rate$|brand rate|gross/, 7), net: col(/rate to|net|payout/, 8), notes: col(/note/, 9) };
     let n = 0;
     for (const row of values.slice(1)) {
       const brand = String(row[c.brand] || "").trim(); if (!brand || brand.length > 80) continue;

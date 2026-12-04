@@ -1,0 +1,47 @@
+// The CRM pass: trackers, mailbox, live posts, nudges, in that order, each on its own clock.
+// One worker holds a short lease while it runs, so a second replica never reads the same mail.
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { loadCtx, loadDeals, saveSettings, log, type Ctx } from "./store";
+import { syncCrmSheets } from "./sheets";
+import { readMailbox } from "./mail";
+import { detectLive } from "./live";
+import { syncNudges } from "./nudges";
+
+const EVERY = { sheets: 20 * 60e3, mail: 5 * 60e3, live: 60 * 60e3, nudges: 15 * 60e3 };
+const last = { sheets: 0, mail: 0, live: 0, nudges: 0 };
+const ME = `${process.env.RAILWAY_REPLICA_ID || process.env.HOSTNAME || "worker"}-${Math.random().toString(36).slice(2, 6)}`;
+let busy = false;
+
+async function lease(ctx: Ctx, minutes: number): Promise<boolean> {
+  const now = String(Date.now()).padStart(15, "0"), until = String(Date.now() + minutes * 60e3).padStart(15, "0");
+  const { data, error } = await ctx.sb.from("orgs").update({ crm: { ...ctx.settings, lease_until: until, lease_by: ME } }).eq("id", ctx.orgId).or(`crm->>lease_until.is.null,crm->>lease_until.lt.${now},crm->>lease_by.eq.${ME}`).select("id");
+  if (error) { log("lease failed", error.message); return false; }
+  if (data?.length) { ctx.settings = { ...ctx.settings, lease_until: until, lease_by: ME }; return true; }
+  return false;
+}
+
+export async function runCrm(sb: SupabaseClient): Promise<void> {
+  if (busy) return;
+  const now = Date.now();
+  const due = { sheets: now - last.sheets > EVERY.sheets, mail: now - last.mail > EVERY.mail, live: now - last.live > EVERY.live, nudges: now - last.nudges > EVERY.nudges };
+  if (!due.sheets && !due.mail && !due.live && !due.nudges) return;
+  busy = true;
+  try {
+    const ctx = await loadCtx(sb);
+    if (!ctx || ctx.settings.paused) return;
+    if (!(await lease(ctx, 12))) return;
+    const deals = await loadDeals(ctx);
+    let changed = false;
+    if (due.sheets) { last.sheets = now; try { changed = (await syncCrmSheets(ctx, deals)) || changed; } catch (e: any) { log("sheets failed", String(e?.message || e).slice(0, 200)); } }
+    if (due.mail) {
+      last.mail = now;
+      // a backlog (first run, or after downtime) is worked through a few windows at a time
+      try { for (let i = 0; i < 6; i++) { const before = Number(ctx.settings.mail_cursor || 0); const n = await readMailbox(ctx, deals); changed = changed || n > 0; if (!n && Number(ctx.settings.mail_cursor || 0) === before) break; if (Date.now() - now > 8 * 60e3) break; } }
+      catch (e: any) { log("mail failed", String(e?.message || e).slice(0, 200)); }
+    }
+    if (due.live) { last.live = now; try { changed = (await detectLive(ctx, deals)) > 0 || changed; } catch (e: any) { log("live failed", String(e?.message || e).slice(0, 200)); } }
+    if (due.nudges || changed) { last.nudges = now; try { await syncNudges(ctx, deals); } catch (e: any) { log("nudges failed", String(e?.message || e).slice(0, 200)); } }
+    await saveSettings(ctx, { lease_until: null, last_run_at: new Date().toISOString() });
+  } catch (e: any) { log("pass failed", String(e?.message || e).slice(0, 200)); }
+  finally { busy = false; }
+}

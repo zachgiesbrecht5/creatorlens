@@ -410,6 +410,7 @@ import { runSalesNavEnrich } from "./salesnav";
 import { runTitleLabs } from "./titlelab";
 import { runTitleSearches } from "./titlesearch";
 import { runTranscripts } from "./transcripts";
+import { runCrm } from "./crm/index";
 
 let lastNightly = "";
 let lastReap = 0;
@@ -432,6 +433,7 @@ let titleSearchBusy = false;
 let transcriptsBusy = false, lastTranscripts = 0;
 let lastBrandIntel = 0;
 let lastBeat = 0, lastSide = 0, lastSignups = 0, lastIdleWork = 0, idleTicks = 0;
+let lastCrm = 0;
 const SIDE_MS = 4000;
 async function tick() {
   // Housekeeping polls are throttled: the old 1.5 s loop ran ~8 REST calls per tick (~350K requests a day) while idle.
@@ -469,6 +471,8 @@ async function tick() {
   if (sideDue && !titleSearchBusy) { titleSearchBusy = true; runTitleSearches(sb, YT_API_KEY, ytBudgetLeft, ytBudgetSpend).catch((e: any) => log("title search failed", e?.message)).finally(() => { titleSearchBusy = false; }); }
   // Full transcripts: every reel of a requested creator, whole audio. Speech-to-text only, no model spend; one job at a time.
   if (!transcriptsBusy && Date.now() - lastTranscripts > 20e3) { lastTranscripts = Date.now(); transcriptsBusy = true; runTranscripts(sb, () => houseIgToken(sb)).catch((e: any) => log("transcripts failed", e?.message)).finally(() => { transcriptsBusy = false; }); }
+  // CRM: trackers, mailbox, live posts and nudges for the house team. It keeps its own clocks and never overlaps itself.
+  if (now - lastCrm > 60e3) { lastCrm = now; runCrm(sb).catch((e: any) => log("crm failed", e?.message)); }
   // Neighborhood finds run alongside scans (they're short and users are watching).
   if (sideDue && !neighborhoodBusy) { neighborhoodBusy = true; runNeighborhoods(sb, 3).then(() => runBrandScans(sb, 1)).catch(() => {}).finally(() => { neighborhoodBusy = false; }); }
 

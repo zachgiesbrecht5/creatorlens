@@ -1,0 +1,725 @@
+// CRM core. Pure functions shared by the worker (sheet sync, inbox reader, nudges)
+// and the web app (stages, weeks, formatting). No I/O, no clocks unless passed in.
+
+// ── stages ────────────────────────────────────────────────────────────────
+export type Stage = "negotiating" | "booked" | "production" | "live" | "invoiced" | "paid" | "paid_out" | "lost";
+export const STAGES: Stage[] = ["negotiating", "booked", "production", "live", "invoiced", "paid", "paid_out"];
+export const STAGE_LABEL: Record<Stage, string> = {
+  negotiating: "Negotiating", booked: "Booked", production: "In production", live: "Live",
+  invoiced: "Invoiced", paid: "Brand paid", paid_out: "Paid out", lost: "Lost",
+};
+const rank = (s: Stage | null) => (s ? STAGES.indexOf(s) : -1);
+
+export type DealLike = {
+  status?: string | null; live_at?: string | null; invoice_sent_at?: string | null;
+  brand_paid_at?: string | null; paid_at?: string | null; ledger_status?: string | null;
+};
+
+/** What the Invoice + Payment Tracker's status column says, as a stage. */
+export function ledgerStage(raw: string | null | undefined): Stage | null {
+  const s = String(raw || "").toLowerCase().trim();
+  if (!s) return null;
+  if (/cancel|void|dead|lost/.test(s)) return "lost";
+  if (/paid\s*(out\s*)?to\s*creator|paid\s*out|creator\s*paid|complete/.test(s)) return "paid_out";
+  if (/^paid|received|paid\s*to\s*rootfor|payment\s*in/.test(s)) return "paid";
+  if (/overdue|late|invoic|awaiting|pending\s*payment|sent/.test(s)) return "invoiced";
+  return null;
+}
+
+/** A deal's stage is the furthest point any signal has reached: its own status, the dated facts, the ledger. */
+export function dealStage(d: DealLike): Stage {
+  const s = String(d.status || "").toLowerCase();
+  const fromLedger = ledgerStage(d.ledger_status);
+  if (fromLedger === "lost") return "lost";
+  const fromStatus: Stage | null = s === "negotiating" ? "negotiating" : s === "confirmed" ? "booked" : s === "in_production" ? "production"
+    : s === "delivered" ? "live" : s === "invoiced" ? "invoiced" : s === "paid" ? "paid_out" : null;
+  const fromFacts: Stage | null = d.paid_at ? "paid_out" : d.brand_paid_at ? "paid" : d.invoice_sent_at ? "invoiced" : d.live_at ? "live" : null;
+  const best = [fromStatus, fromFacts, fromLedger].reduce<Stage | null>((a, b) => (rank(b) > rank(a) ? b : a), null);
+  if ((s === "cancelled" || s === "lost") && rank(best) < rank("invoiced")) return "lost";
+  return best || "booked";
+}
+
+/** The status + facts to write when someone moves a deal to a stage by hand. */
+export function stagePatch(stage: Stage, today: string): Record<string, unknown> {
+  switch (stage) {
+    case "negotiating": return { status: "negotiating", visible: false };
+    case "booked": return { status: "confirmed" };
+    case "production": return { status: "in_production" };
+    case "live": return { status: "delivered", live_at: today };
+    case "invoiced": return { status: "invoiced", invoice_sent_at: today };
+    case "paid": return { status: "invoiced", brand_paid_at: today };
+    case "paid_out": return { status: "paid", paid_at: today };
+    case "lost": return { status: "lost" };
+  }
+}
+
+// ── text normalising ──────────────────────────────────────────────────────
+export const stripAccents = (s: string) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "");
+export function crmKey(s: unknown): string {
+  return stripAccents(String(s ?? "")).toLowerCase().replace(/&/g, " and ").replace(/\b(the|inc|llc|ltd|corp|company)\b/g, " ").replace(/[^a-z0-9]/g, "");
+}
+
+/** The brand inside a tracker cell: "50% - Starbucks", "Purina (Fancy Feast)", "La Roche-Posay - Glass Skin" -> the brand alone. */
+export function brandCore(raw: unknown): string {
+  const orig = String(raw ?? "").trim();
+  let s = stripAccents(orig);
+  s = s.replace(/^\s*\d{1,3}\s*%\s*[-–—:]?\s*/, "");
+  s = s.replace(/\s*\([^)]*\)\s*/g, " ");
+  s = s.replace(/\s+\d{1,3}\s*%.*$/, "");
+  s = s.replace(/\s*[-–—|:]\s+.*$/, "");
+  s = s.replace(/\s+[x×]\s+.*$/i, "");
+  s = s.replace(/\s+(\d+\s*(days?|months?)\s*)?(of\s+)?(paid\s+)?(usage|syndication|whitelisting|extension|add[- ]?on|remaining payment|bonus)\b.*$/i, "");
+  s = s.replace(/[?!]+$/, "").replace(/\s+/g, " ").trim();
+  return s || orig;
+}
+
+function bigrams(s: string): string[] { const out: string[] = []; for (let i = 0; i < s.length - 1; i++) out.push(s.slice(i, i + 2)); return out; }
+export function dice(a: string, b: string): number {
+  if (a.length < 2 || b.length < 2) return a === b ? 1 : 0;
+  const A = bigrams(a), B = bigrams(b); const pool = new Map<string, number>();
+  for (const g of A) pool.set(g, (pool.get(g) || 0) + 1);
+  let hit = 0; for (const g of B) { const n = pool.get(g) || 0; if (n > 0) { hit++; pool.set(g, n - 1); } }
+  return (2 * hit) / (A.length + B.length);
+}
+
+/** 0..1: how likely two brand strings are the same brand. 0.7+ is a match; typos and suffixes pass, different brands don't. */
+export function brandSimilarity(a: unknown, b: unknown): number {
+  const ca = brandCore(a), cb = brandCore(b);
+  const ka = crmKey(ca), kb = crmKey(cb);
+  if (!ka || !kb) return 0;
+  if (ka === kb || crmKey(a) === crmKey(b)) return 1;
+  const [s, l] = ka.length <= kb.length ? [ka, kb] : [kb, ka];
+  if (s.length >= 4 && l.startsWith(s)) return 0.9;
+  if (s.length >= 5 && l.includes(s)) return 0.8;
+  const d = dice(ka, kb);
+  if (d >= 0.82) return 0.78;
+  if (d >= 0.72 && Math.abs(ka.length - kb.length) <= 2) return 0.7;
+  // one side is a single word ("Febreeze") and the other leads with it ("Febreze Small Spaces")
+  const ta = ca.split(/\s+/), tb = cb.split(/\s+/);
+  if (ta.length === 1 || tb.length === 1) {
+    const fa = crmKey(ta[0]), fb = crmKey(tb[0]);
+    if (fa.length >= 5 && fb.length >= 5 && (fa === fb || dice(fa, fb) >= 0.85)) return 0.75;
+  }
+  return 0;
+}
+
+export function parseMoney(v: unknown): number | null {
+  const m = String(v ?? "").replace(/,/g, "").match(/\d+(?:\.\d+)?/);
+  if (!m) return null;
+  const n = Number(m[0]);
+  return isFinite(n) && n > 0 ? n : null;
+}
+export function parseNetTerms(v: unknown): number | null {
+  const m = String(v ?? "").match(/net\s*(\d{1,3})/i);
+  return m ? Number(m[1]) : null;
+}
+/** "2/11/2026", "2026-02-11", "02/11/26" -> "2026-02-11" (month first, the way the sheets are written). */
+export function parseSheetDate(v: unknown): string | null {
+  const t = String(v ?? "").trim();
+  let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return iso(+m[1], +m[2], +m[3]);
+  m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if (m) return iso(m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[1], +m[2]);
+  return null;
+}
+function iso(y: number, m: number, d: number): string | null {
+  if (m < 1 || m > 12 || d < 1 || d > 31 || y < 2000 || y > 2100) return null;
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+// ── months ────────────────────────────────────────────────────────────────
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const MONTH_RE = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/gi;
+/** Month numbers named in a cell, in order: "Oct and Nov" -> [10, 11]; "December - Feb" -> [12, 1, 2]; "Mid-Sept" -> [9]. */
+export function monthsIn(text: unknown): number[] {
+  const t = String(text ?? "");
+  const found = [...t.matchAll(MONTH_RE)].map((m) => MONTHS.indexOf(m[1].toLowerCase().slice(0, 3)) + 1);
+  if (found.length === 2 && found[0] !== found[1] && /[-–—]|\bto\b|through|thru/i.test(t.replace(/mid-/gi, ""))) {
+    const out: number[] = []; for (let m = found[0]; ; m = (m % 12) + 1) { out.push(m); if (m === found[1] || out.length > 12) break; }
+    return out;
+  }
+  return [...new Set(found)];
+}
+const ym = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}-01`;
+const monthIndex = (isoDate: string) => Number(isoDate.slice(0, 4)) * 12 + Number(isoDate.slice(5, 7)) - 1;
+/** First-of-month for month `m`, in the year that puts it within [anchor - back, anchor + (11 - back)] months of the anchor. */
+export function monthNear(m: number, anchorIso: string, back: number): string {
+  const a = monthIndex(anchorIso); const y = Number(anchorIso.slice(0, 4));
+  for (const cand of [y - 1, y, y + 1]) { const diff = cand * 12 + (m - 1) - a; if (diff >= -back && diff <= 11 - back) return ym(cand, m); }
+  return ym(y, m);
+}
+export function monthLabel(isoDate: string | null | undefined, long = false): string {
+  if (!isoDate) return "";
+  const m = Number(isoDate.slice(5, 7)) - 1;
+  return new Date(Date.UTC(Number(isoDate.slice(0, 4)), m, 1)).toLocaleDateString("en-US", { month: long ? "long" : "short", timeZone: "UTC" });
+}
+
+// ── roster matching ───────────────────────────────────────────────────────
+export type RosterLite = { id: string; name: string; handle?: string | null; aliases?: string[] | null; emails?: string[] | null; creator_email?: string | null };
+/** The roster creator a tracker cell means ("Andy" is Andy Yen, "Cafe Andy" is CafeAndy). Null when it's nobody or ambiguous. */
+export function matchCreator(cell: unknown, roster: RosterLite[]): RosterLite | null {
+  const k = crmKey(cell); if (!k) return null;
+  const exact = roster.filter((r) => crmKey(r.name) === k || (r.aliases || []).some((a) => crmKey(a) === k) || crmKey(r.handle) === k);
+  if (exact.length === 1) return exact[0];
+  if (exact.length > 1) return null;
+  const first = roster.filter((r) => crmKey(r.name.split(/\s+/)[0]) === k);
+  if (first.length === 1) return first[0];
+  const loose = roster.filter((r) => { const n = crmKey(r.name); return k.length >= 5 && (n.startsWith(k) || k.startsWith(n)); });
+  return loose.length === 1 ? loose[0] : null;
+}
+export const normEmail = (e: unknown) => { const s = String(e ?? "").toLowerCase().trim(); const m = s.match(/([a-z0-9._%+-]+)@([a-z0-9.-]+\.[a-z]{2,})/); return m ? `${m[1].replace(/\./g, "").replace(/\+.*$/, "")}@${m[2]}` : ""; };
+export const emailsIn = (s: unknown): string[] => [...String(s ?? "").toLowerCase().matchAll(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/g)].map((m) => m[0]);
+export const domainOf = (e: unknown) => { const m = String(e ?? "").toLowerCase().match(/@([a-z0-9.-]+\.[a-z]{2,})/); return m ? m[1] : ""; };
+
+const GENERIC = new Set(["cafe", "the", "team", "studio", "official", "tech", "mr", "mrs", "dr"]);
+/** One-word names a creator goes by (first name, one-word aliases), minus words too generic to mean them. */
+const singleNames = (r: RosterLite) => [r.name.trim().split(/\s+/)[0], ...(r.aliases || []).filter((a) => !/\s/.test(a.trim()))].filter((n) => n.length >= 3 && !GENERIC.has(n.toLowerCase()));
+
+export type CreatorHit = { id: string; strength: "address" | "handle" | "name" | "subject" };
+/** Which roster creators a message is about. Addresses and @handles are trusted; a bare first name only counts in an "A x B" subject. */
+export function findCreators(msg: { subject: string; body: string; addresses: string[] }, roster: RosterLite[]): CreatorHit[] {
+  const hits = new Map<string, CreatorHit["strength"]>();
+  const put = (id: string, s: CreatorHit["strength"]) => { if (!hits.has(id)) hits.set(id, s); };
+  const addr = new Set(msg.addresses.map(normEmail).filter(Boolean));
+  const subj = stripAccents(msg.subject || ""); const head = stripAccents((msg.subject || "") + "\n" + (msg.body || "").slice(0, 1500));
+  const headLow = head.toLowerCase();
+  const word = (needle: string, hay: string) => new RegExp(`(^|[^a-z0-9])${needle.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`, "i").test(hay);
+  for (const r of roster) {
+    const mine = [...(r.emails || []), r.creator_email || ""].map(normEmail).filter(Boolean);
+    if (mine.some((e) => addr.has(e))) put(r.id, "address");
+    const h = String(r.handle || "").replace(/^@/, "").toLowerCase();
+    if (h && (headLow.includes("@" + h) || (h.length >= 6 && word(h, headLow)))) put(r.id, "handle");
+    const names = [r.name, ...(r.aliases || [])].filter((n) => n && n.trim().split(/\s+/).length >= 2);
+    if (names.some((n) => word(stripAccents(n), head))) put(r.id, "name");
+  }
+  // "Tiffany x Shutterfly": a part of an "A x B" subject that is a creator, or carries a creator's single-word name
+  const parts = cleanSubject(subj).split(/\s+[x×+&]\s+|\s+and\s+/i);
+  if (parts.length >= 2) for (const raw of parts) {
+    let p = raw.replace(/\(@?[\w.]+\)|@[\w.]+/g, " "); if (p.includes(":")) p = p.slice(p.lastIndexOf(":") + 1); p = p.replace(/\s+/g, " ").trim();
+    const whole = matchCreator(p, roster);
+    if (whole) { put(whole.id, "subject"); continue; }
+    for (const r of roster) {
+      if (hits.has(r.id)) continue;
+      const hit = singleNames(r).find((n) => word(n, p));
+      if (hit && matchCreator(hit, roster)?.id === r.id) put(r.id, "subject");
+    }
+  }
+  return [...hits].map(([id, strength]) => ({ id, strength }));
+}
+
+// ── subjects ──────────────────────────────────────────────────────────────
+export function cleanSubject(s: unknown): string {
+  let t = String(s ?? "").trim();
+  for (let i = 0; i < 8; i++) { const n = t.replace(/^\s*(?:(?:re|fwd?|fw|aw|tr)\s*:|\[(?:external|ext|e)\]|external:)\s*/i, ""); if (n === t) break; t = n; }
+  return t.trim();
+}
+export const isOfferSubject = (s: unknown) => /^\s*offer\b\s*[:\-–]/i.test(cleanSubject(s));
+/** The brand in a subject like "Tiffany @tiffanylinchen x Shutterfly" or "LIT x Tiana Michele | The Arc". */
+export function subjectBrand(subject: unknown, roster: RosterLite[]): string | null {
+  const t = cleanSubject(subject).replace(/^\s*offer\b\s*[:\-–]\s*/i, "");
+  const tidy = (p: string) => {
+    let s = p.replace(/\(@?[\w.]+\)|@[\w.]+/g, " ");
+    if (s.includes(":")) s = s.slice(s.lastIndexOf(":") + 1);
+    s = s.replace(/\s+[|–—]\s+.*$/, "").replace(/\s+-\s+.*$/, "");
+    s = s.replace(/\b(collab(oration)?s?|partnerships?|campaign|opportunity|proposal|inquiry|sponsorship|paid|brand deal|influencer|creator)\b.*$/i, "");
+    s = s.replace(/^(inquiry|intro|introduction|update on|quick turn|hello from|hi from)\s+/i, "");
+    return s.replace(/\s+/g, " ").trim();
+  };
+  const parts = t.split(/\s+[x×]\s+/i);
+  if (parts.length < 2) { const lone = tidy(t); return isOfferSubject(subject) && lone.length >= 2 && lone.length <= 40 && !mentionsRoster(lone, roster) ? lone : null; }
+  for (const p of parts) {
+    if (/rootfor/i.test(p) || mentionsRoster(p, roster)) continue;
+    const b = tidy(p);
+    if (b.length >= 2 && b.length <= 40) return b;
+  }
+  return null;
+}
+function mentionsRoster(part: string, roster: RosterLite[]): boolean {
+  const low = stripAccents(part).toLowerCase();
+  return roster.some((r) => {
+    const h = String(r.handle || "").replace(/^@/, "").toLowerCase();
+    if (h && low.includes(h)) return true;
+    return [r.name, ...singleNames(r), ...(r.aliases || [])].some((n) => n.length >= 3 && new RegExp(`(^|[^a-z0-9])${stripAccents(n).toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`).test(low));
+  });
+}
+
+// ── tracker sheets ────────────────────────────────────────────────────────
+export type BookingRow = { key: string; creatorName: string; brand: string; rate: number | null; currency: string; monthText: string; bookedMonth: string; projectMonth: string | null; commission: number | null };
+/**
+ * Brand Deal Tracker. Rows sit under "<Month> Bookings" banners; the banner is the month the deal was booked.
+ * The banners carry no year, so years are counted back from the last one (the latest month that isn't in the future).
+ * Rows above the first banner and below the last section's end (two blank rows) are ignored.
+ */
+export function parseBookings(values: string[][], todayIso: string): BookingRow[] {
+  type Sec = { at: number; month: number; year: number };
+  const secs: Sec[] = [];
+  values.forEach((r, i) => { const m = String(r?.[0] ?? "").match(/^\s*([A-Za-z]+)\.?\s+bookings\b/i); const mm = m ? monthsIn(m[1])[0] : 0; if (mm) secs.push({ at: i, month: mm, year: 0 }); });
+  if (!secs.length) return [];
+  const ty = Number(todayIso.slice(0, 4)), tm = Number(todayIso.slice(5, 7));
+  for (let i = secs.length - 1; i >= 0; i--) {
+    if (i === secs.length - 1) secs[i].year = secs[i].month <= tm ? ty : ty - 1;
+    else secs[i].year = secs[i].month > secs[i + 1].month ? secs[i + 1].year - 1 : secs[i + 1].year;
+  }
+  const out: BookingRow[] = []; const seen = new Map<string, number>();
+  secs.forEach((s, si) => {
+    const end = si + 1 < secs.length ? secs[si + 1].at : values.length;
+    let blanks = 0;
+    for (let i = s.at + 1; i < end; i++) {
+      const r = values[i] || [];
+      const creatorName = String(r[0] ?? "").trim(), brand = String(r[1] ?? "").trim();
+      if (!creatorName && !brand) { if (++blanks >= 2) break; continue; }
+      blanks = 0;
+      const rate = parseMoney(r[2]);
+      if (!creatorName || !brand || rate == null) continue;
+      const bookedMonth = ym(s.year, s.month);
+      const months = monthsIn(r[3]);
+      const projectMonth = months.length ? monthNear(months[0], bookedMonth, 3) : null;
+      const cur = r.slice(4).map((c) => String(c ?? "").trim().toUpperCase()).find((c) => c === "USD" || c === "CAD") || "USD";
+      const base = `b:${crmKey(creatorName)}:${crmKey(brand)}:${bookedMonth.slice(0, 7)}:${projectMonth ? projectMonth.slice(0, 7) : crmKey(r[3])}`;
+      const n = (seen.get(base) || 0) + 1; seen.set(base, n);
+      out.push({ key: n > 1 ? `${base}:${n}` : base, creatorName, brand, rate, currency: cur, monthText: String(r[3] ?? "").trim(), bookedMonth, projectMonth, commission: parseMoney(r[8]) });
+    }
+  });
+  return out;
+}
+
+export type LedgerRow = {
+  key: string; creatorName: string; brand: string; monthText: string; projectMonth: string | null; rate: number | null; currency: string;
+  statusRaw: string; netTerms: number | null; expectedPayment: string | null; actualPayment: string | null;
+  creatorEarnings: number | null; houseEarnings: number | null; notes: string | null;
+};
+/** Invoice + Payment Tracker tab. Columns are found by header name; the project month's year comes from the payment dates around it. */
+export function parseLedger(values: string[][], tabYear: number): LedgerRow[] {
+  const h = values.findIndex((r) => (r || []).some((c) => /^\s*brand\s*$/i.test(String(c))) && (r || []).some((c) => /creator/i.test(String(c))));
+  if (h < 0) return [];
+  const hdr = values[h].map((c) => String(c ?? "").toLowerCase().trim());
+  const col = (re: RegExp) => hdr.findIndex((x) => re.test(x));
+  const c = {
+    brand: col(/^brand$/), creator: col(/^creator$/), month: col(/^month/), rate: col(/^rate$|^amount$|invoice amount/), cur: col(/cad|usd|currency/),
+    status: col(/^status/), net: col(/^net/), expected: col(/expected/), actual: col(/actual/), ce: col(/creator earn/), he: col(/rootfor earn|agency earn|commission/), notes: col(/^notes?/),
+  };
+  if (c.brand < 0 || c.creator < 0) return [];
+  const out: LedgerRow[] = []; const seen = new Map<string, number>(); const lastAnchor = new Map<string, string>();
+  for (const r of values.slice(h + 1)) {
+    const g = (i: number) => (i >= 0 ? String(r?.[i] ?? "").trim() : "");
+    const brand = g(c.brand), creatorName = g(c.creator);
+    if (!brand || !creatorName) continue;
+    const expectedPayment = parseSheetDate(g(c.expected)), actualPayment = parseSheetDate(g(c.actual));
+    const ck = crmKey(creatorName);
+    const anchor = expectedPayment || actualPayment || lastAnchor.get(ck) || `${tabYear}-06-01`;
+    if (expectedPayment || actualPayment) lastAnchor.set(ck, anchor);
+    const months = monthsIn(g(c.month));
+    const projectMonth = months.length ? monthNear(months[0], anchor, 8) : null;
+    const curCell = g(c.cur).toUpperCase();
+    const base = `l:${tabYear}:${ck}:${crmKey(brand)}:${projectMonth ? projectMonth.slice(0, 7) : crmKey(g(c.month))}`;
+    const n = (seen.get(base) || 0) + 1; seen.set(base, n);
+    out.push({
+      key: n > 1 ? `${base}:${n}` : base, creatorName, brand, monthText: g(c.month), projectMonth, rate: parseMoney(g(c.rate)),
+      currency: curCell.includes("CAD") && !curCell.includes("USD") ? "CAD" : curCell.includes("USD") ? "USD" : /cad/i.test(g(c.rate)) ? "CAD" : "USD",
+      statusRaw: g(c.status), netTerms: parseNetTerms(g(c.net)), expectedPayment, actualPayment,
+      creatorEarnings: parseMoney(g(c.ce)), houseEarnings: parseMoney(g(c.he)), notes: g(c.notes) || null,
+    });
+  }
+  return out;
+}
+
+export type TrackerRow = {
+  key: string; brand: string; monthText: string; title: string | null; projectMonth: string | null; deliverables: string | null; status: string;
+  due_at: string | null; go_live_at: string | null; fee: number | null; brand_rate: number | null; notes: string | null;
+};
+const trackerStatus = (progress: string, stage: string) => {
+  const p = progress.toLowerCase(), st = stage.toLowerCase();
+  if (p.startsWith("paid")) return "paid"; if (p.startsWith("invoic")) return "invoiced"; if (p.includes("cancel") || st.includes("cancel")) return "cancelled";
+  if (st.includes("submitted") || st === "completed" || st.includes("delivered") || st.includes("live")) return "delivered";
+  if (st.includes("due") || st.includes("production") || st.includes("filming") || p.includes("progress")) return "in_production";
+  return "confirmed";
+};
+/**
+ * A creator's own project tracker (Brand, Month of Project, Deliverables, Stage, DUE DATE, Live Date, Project Progress,
+ * Rate (USD), Rate to <creator>, Notes). Columns are found by header; a row's key is its brand + month, as written.
+ */
+export function parseProjectTracker(values: string[][], todayIso: string): TrackerRow[] {
+  if (values.length < 2) return [];
+  const hdr = values[0].map((h) => String(h ?? "").toLowerCase().trim());
+  const col = (re: RegExp, fb: number) => { const i = hdr.findIndex((h) => re.test(h)); return i >= 0 ? i : fb; };
+  const c = { brand: col(/^brand/, 0), month: col(/month/, 1), deliv: col(/deliverable/, 2), stage: col(/stage/, 3), due: col(/due/, 4), live: col(/^(go[\s-]?)?live\b|live date|post(ing)? date/, 5), progress: col(/progress|status/, 6), rate: col(/^rate \(|^rate$|brand rate|gross/, 7), net: col(/rate to|net|payout/, 8), notes: col(/note/, 9) };
+  const out: TrackerRow[] = []; const seen = new Set<string>();
+  for (const row of values.slice(1)) {
+    const g = (i: number) => String(row?.[i] ?? "").trim();
+    const brand = g(c.brand); if (!brand || brand.length > 80) continue;
+    const monthText = g(c.month).replace(/\s+/g, " ");
+    const key = `${brand}|${g(c.month)}`.toLowerCase();
+    if (seen.has(key)) continue; seen.add(key);
+    const liveText = g(c.live).replace(/\s+/g, " ");
+    const due_at = parseSheetDate(g(c.due)), go_live_at = parseSheetDate(liveText);
+    const months = monthsIn(monthText); const yr = monthText.match(/\b(20\d{2})\b/)?.[1];
+    const projectMonth = !months.length ? (due_at || go_live_at ? (due_at || go_live_at)!.slice(0, 7) + "-01" : null)
+      : yr ? ym(Number(yr), months[0]) : monthNear(months[0], due_at || go_live_at || todayIso, due_at || go_live_at ? 3 : 8);
+    out.push({
+      key, brand, monthText, projectMonth,
+      title: monthText ? `${monthText} ${yr ? "" : projectMonth ? projectMonth.slice(0, 4) : ""}`.trim() : null,
+      deliverables: g(c.deliv) || null, status: trackerStatus(g(c.progress), g(c.stage)), due_at, go_live_at,
+      fee: parseMoney(g(c.net)), brand_rate: parseMoney(g(c.rate)),
+      notes: [liveText, g(c.notes)].filter((x) => x && !/HERE\.?$/i.test(x) && !parseSheetDate(x)).join(" · ").slice(0, 400) || null,
+    });
+  }
+  return out;
+}
+
+// ── linking rows from different trackers to one deal ──────────────────────
+export type Facet = { brand: string; month: string | null; amount: number | null };
+function monthScore(a: string | null, b: string | null): number {
+  if (!a || !b) return 0.6;
+  const d = Math.abs(monthIndex(a) - monthIndex(b));
+  return d === 0 ? 1 : d === 1 ? 0.55 : -1;
+}
+function amountScore(a: number | null, b: number | null): number {
+  if (a == null || b == null) return 0.6;
+  const near = (x: number, y: number) => Math.abs(x - y) <= Math.max(1, Math.max(x, y) * 0.03);
+  if (near(a, b)) return 1;
+  const [lo, hi] = a < b ? [a, b] : [b, a];
+  if (near(lo * 1.13, hi) || near(lo * 1.05, hi) || near(lo * 1.15, hi)) return 0.8;                 // sales tax on one side
+  if ([0.25, 1 / 3, 0.5, 2 / 3, 0.75].some((f) => near(hi * f, lo))) return 0.45;                   // a split payment of the same deal
+  return -1;
+}
+/** 0..1 that two tracker rows are the same deal. Different amounts or months two apart never link. */
+export function facetScore(a: Facet, b: Facet): number {
+  const bs = brandSimilarity(a.brand, b.brand); if (bs < 0.7) return 0;
+  const ms = monthScore(a.month, b.month); if (ms < 0) return 0;
+  const as = amountScore(a.amount, b.amount); if (as < 0) return 0;
+  return +(bs * 0.5 + ms * 0.28 + as * 0.22).toFixed(3);
+}
+/** Best one-to-one pairing between new rows and existing deals (same creator): highest scores are paired first. */
+export function linkRows(rows: Facet[], deals: (Facet & { id: string })[], min = 0.72): Map<number, string> {
+  const pairs: { r: number; d: string; s: number }[] = [];
+  rows.forEach((row, r) => deals.forEach((deal) => { const s = facetScore(row, deal); if (s >= min) pairs.push({ r, d: deal.id, s }); }));
+  pairs.sort((x, y) => y.s - x.s || x.r - y.r);
+  const out = new Map<number, string>(); const used = new Set<string>();
+  for (const p of pairs) { if (out.has(p.r) || used.has(p.d)) continue; out.set(p.r, p.d); used.add(p.d); }
+  return out;
+}
+
+const same = (a: unknown, b: unknown) => (a == null && b == null) || String(a ?? "") === String(b ?? "") || (typeof a === "number" && typeof b !== "undefined" && Number(b) === a) || (typeof b === "number" && Number(a) === b);
+/**
+ * Three-way merge from a sheet. Only fields whose sheet value changed since the last read are written, so an edit made
+ * in the app (or by another source) survives until the sheet itself is edited. On the first read, `fill` fields only fill blanks.
+ */
+export function mergeFromSource(prev: Record<string, unknown> | null | undefined, next: Record<string, unknown>, current: Record<string, unknown>, fill: string[] = []): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(next)) {
+    const had = prev ? prev[k] : undefined;
+    if (prev && same(had, v)) continue;
+    const blank = v == null || v === "";
+    if (blank) { if (prev && had != null && had !== "" && same(current[k], had)) patch[k] = null; continue; }
+    const cur = current[k];
+    if (!prev && fill.includes(k) && cur != null && cur !== "") continue;
+    if (!same(cur, v)) patch[k] = v;
+  }
+  return patch;
+}
+
+// ── email: offers, replies, Wise, calendar ────────────────────────────────
+/** Split a plain-text email into what the sender wrote and what they quoted. */
+export function unquote(text: unknown): { fresh: string; quoted: string } {
+  const t = String(text ?? "").replace(/\r\n/g, "\n");
+  const lines = t.split("\n");
+  let cut = lines.findIndex((l, i) => /^\s*On .{6,160}(wrote|a écrit)\s*:\s*$/i.test(l) || /^-{2,}\s*(Forwarded|Original) message\s*-{2,}/i.test(l) || (/^\s*On .{6,160}$/i.test(l) && /wrote\s*:\s*$/i.test(lines[i + 1] || "")) || /^From:\s.+/i.test(l) && /^(Sent|Date):\s/i.test(lines[i + 1] || ""));
+  if (cut < 0) cut = lines.findIndex((l) => /^\s*>/.test(l));
+  if (cut < 0) return { fresh: t.trim(), quoted: "" };
+  return { fresh: lines.slice(0, cut).join("\n").trim(), quoted: lines.slice(cut).map((l) => l.replace(/^(\s*>)+\s?/, "")).join("\n").trim() };
+}
+
+export type Offer = { brand: string; rate: number | null; currency: string; deliverables: string | null; usage: string | null; exclusivity: string | null; timeline: string | null };
+const OFFER_LABELS = /^[ \t]*\*?\s*(brand|fee|rate|budget|deliverables?|usage|exclusivity|timeline|timing|term|payment(?:\s+terms)?|due|notes?)\s*\*?\s*:\s*\*?[ \t]*/gim;
+/** Rootfor's OFFER email to a creator: labelled Brand / Fee / Deliverables / Usage / Exclusivity / Timeline lines. */
+export function parseOffer(text: unknown): Offer | null {
+  const t = String(text ?? "").replace(/\r\n/g, "\n").replace(/^(\s*>)+\s?/gm, "");
+  const marks = [...t.matchAll(OFFER_LABELS)].map((m) => ({ label: m[1].toLowerCase().replace(/s$/, ""), start: m.index!, body: m.index! + m[0].length }));
+  if (!marks.length) return null;
+  const sec: Record<string, string> = {};
+  marks.forEach((m, i) => {
+    let raw = t.slice(m.body, i + 1 < marks.length ? marks[i + 1].start : t.length);
+    if (i + 1 === marks.length || !/^deliverable/.test(m.label)) { const stop = raw.replace(/^\s*\n/, "").search(/\n\s*\n/); if (stop >= 0) raw = raw.replace(/^\s*\n/, "").slice(0, stop); }
+    const v = raw.split("\n").map((l) => l.trim()).filter(Boolean).reduce((acc, l) => (/^[-•*·]\s+/.test(l) ? [...acc, l.replace(/^[-•*·]\s+/, "")] : acc.length ? [...acc.slice(0, -1), acc[acc.length - 1] + " " + l] : [l]), [] as string[]).join("; ");
+    if (v && !sec[m.label]) sec[m.label] = v.replace(/\s+/g, " ").trim();
+  });
+  const brand = sec.brand, money = sec.fee || sec.rate || sec.budget;
+  if (!brand || !money) return null;
+  return {
+    brand: brand.replace(/[.;,]+$/, "").slice(0, 80), rate: parseMoney(money), currency: /\bcad\b/i.test(money) ? "CAD" : "USD",
+    deliverables: sec.deliverable?.slice(0, 600) || null, usage: sec.usage?.slice(0, 300) || null, exclusivity: sec.exclusivity?.slice(0, 300) || null,
+    timeline: (sec.timeline || sec.timing)?.slice(0, 300) || null,
+  };
+}
+
+/** A creator's reply to an offer: did they take it? Looks only at what they wrote, not the quoted offer. */
+export function acceptanceSignal(text: unknown): "accept" | "decline" | "unclear" {
+  const t = unquote(text).fresh.slice(0, 700);
+  const yes = /\b(happy|excited|good|great|down|ready|glad|love)\s+to\s+(move|go|proceed)\s+(forward|ahead)|\blet'?s\s+(do|move|go|lock)\b|\bi'?m\s+(in\b|down\b|good with|so in)|\bsounds\s+(good|great|amazing|perfect|awesome)\b|\bworks\s+for\s+me\b|\b(approve[ds]?|confirm(ed)?|accept(ed)?)\b|\byes\b|\bi(?:'d| would)\s+love\s+to\b|\bmove\s+forward\s+with\b/i.test(t);
+  const no = /\b(pass(ing)?\s+on|i'?ll\s+pass|going\s+to\s+pass|decline|not\s+(interested|a\s+fit|comfortable|able|feeling)|can'?t\s+(do|make|take)|won'?t\s+be\s+able|too\s+low|counter\b|ask\s+for\s+more|rather\s+not|no\s+thanks?)\b/i.test(t);
+  return yes && !no ? "accept" : no && !yes ? "decline" : "unclear";
+}
+
+export type WiseMail = { type: "in"; payer: string; amount: number; currency: string; reference: string | null; transferId: string | null }
+  | { type: "payout"; amount: number; currency: string; reference: string | null }
+  | { type: "other" };
+/** Wise notifications: money received from a brand, or the creator's copy of a payout we sent. */
+export function parseWise(subject: unknown, body: unknown): WiseMail | null {
+  const s = String(subject ?? ""), b = String(body ?? "").replace(/\s+/g, " ");
+  if (/^money received from\b/i.test(s) || /You received [\d,.]+ [A-Z]{3} from /.test(b)) {
+    const m = b.match(/You received ([\d,.]+) ([A-Z]{3}) from (.+?)\.(?:\s|\||$)/);
+    const amount = parseMoney(m?.[1]); if (!m || amount == null) return { type: "other" };
+    const ref = b.match(/Reference:\s*(.*?)\s*Transfer Number:\s*#?(\d+)/);
+    const payer = (s.match(/^money received from\s+(.+)$/i)?.[1] || m[3]).trim();
+    return { type: "in", payer, amount, currency: m[2], reference: ref?.[1]?.trim() || null, transferId: ref?.[2] || null };
+  }
+  if (/^you got paid by\b/i.test(s) || / has sent you [\d,.]+ [A-Z]{3}/.test(b)) {
+    const m = b.match(/ has sent you ([\d,.]+) ([A-Z]{3})/);
+    const amount = parseMoney(m?.[1]); if (!m || amount == null) return { type: "other" };
+    const ref = b.match(/The reference is:\s*(.+?)\.(?:\s|\||$)/);
+    return { type: "payout", amount, currency: m[2], reference: ref?.[1]?.trim() || null };
+  }
+  return /wise/i.test(s + b.slice(0, 80)) ? { type: "other" } : null;
+}
+
+// ── time zones (no library: Intl only) ────────────────────────────────────
+export function tzParts(d: Date, tz: string): { y: number; m: number; d: number; h: number; mi: number; s: number; dow: number } {
+  const p = new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", weekday: "short" }).formatToParts(d);
+  const g = (t: string) => p.find((x) => x.type === t)?.value || "0";
+  return { y: +g("year"), m: +g("month"), d: +g("day"), h: +g("hour") % 24, mi: +g("minute"), s: +g("second"), dow: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(g("weekday")) };
+}
+/** The UTC instant for a wall-clock time in a zone. */
+export function zonedToUtc(y: number, m: number, d: number, h: number, mi: number, s: number, tz: string): Date {
+  let guess = Date.UTC(y, m - 1, d, h, mi, s);
+  for (let i = 0; i < 3; i++) { const p = tzParts(new Date(guess), tz); const shown = Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi, p.s); const want = Date.UTC(y, m - 1, d, h, mi, s); if (shown === want) break; guess += want - shown; }
+  return new Date(guess);
+}
+export function localDate(d: Date, tz: string): string { const p = tzParts(d, tz); return `${p.y}-${String(p.m).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`; }
+/** Monday 00:00 of the week containing `now`, in the zone, as a UTC instant. `weeksAgo` steps back whole weeks. */
+export function weekStart(now: Date, tz: string, weeksAgo = 0): Date {
+  const p = tzParts(now, tz); const back = ((p.dow + 6) % 7) + weeksAgo * 7;
+  const day = new Date(Date.UTC(p.y, p.m - 1, p.d - back));
+  return zonedToUtc(day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), 0, 0, 0, tz);
+}
+export function monthStart(now: Date, tz: string, monthsAhead = 0): Date {
+  const p = tzParts(now, tz); const day = new Date(Date.UTC(p.y, p.m - 1 + monthsAhead, 1));
+  return zonedToUtc(day.getUTCFullYear(), day.getUTCMonth() + 1, 1, 0, 0, 0, tz);
+}
+export const daysBetween = (fromIso: string, toIso: string) => Math.round((Date.parse(toIso.slice(0, 10) + "T00:00:00Z") - Date.parse(fromIso.slice(0, 10) + "T00:00:00Z")) / 864e5);
+export const addDays = (isoDate: string, n: number) => new Date(Date.parse(isoDate.slice(0, 10) + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+
+// ── calendar invitations ──────────────────────────────────────────────────
+export type IcsEvent = {
+  uid: string; method: string; summary: string; start: Date; end: Date | null; allDay: boolean; tzid: string | null; rrule: string | null;
+  organizer: string | null; attendees: { email: string; name: string | null }[]; location: string | null; cancelled: boolean; recurrenceId: boolean;
+};
+function icsTime(value: string, params: string): { at: Date; allDay: boolean; tzid: string | null } | null {
+  const tzid = params.match(/TZID=([^;:]+)/i)?.[1] || null;
+  let m = value.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z?)$/);
+  if (m) {
+    const [y, mo, d, h, mi, s] = m.slice(1, 7).map(Number);
+    if (m[7] === "Z" || !tzid) return { at: new Date(Date.UTC(y, mo - 1, d, h, mi, s)), allDay: false, tzid };
+    try { return { at: zonedToUtc(y, mo, d, h, mi, s, tzid), allDay: false, tzid }; } catch { return { at: new Date(Date.UTC(y, mo - 1, d, h, mi, s)), allDay: false, tzid: null }; }
+  }
+  m = value.match(/^(\d{4})(\d{2})(\d{2})$/);
+  return m ? { at: new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12)), allDay: true, tzid: null } : null;
+}
+/** The first VEVENT in an invitation. */
+export function parseIcs(text: unknown): IcsEvent | null {
+  const raw = String(text ?? "").replace(/\r\n/g, "\n").replace(/\n[ \t]/g, "");
+  const method = raw.match(/^METHOD:(.+)$/m)?.[1]?.trim().toUpperCase() || "REQUEST";
+  const ev = raw.match(/BEGIN:VEVENT\n([\s\S]*?)\nEND:VEVENT/); if (!ev) return null;
+  const lines = ev[1].replace(/BEGIN:VALARM[\s\S]*?END:VALARM\n?/g, "").split("\n");
+  const prop = (name: string) => { const l = lines.find((x) => new RegExp(`^${name}[;:]`, "i").test(x)); if (!l) return null; const i = l.indexOf(":"); return { params: l.slice(name.length, i), value: l.slice(i + 1).trim() }; };
+  const unesc = (s: string) => s.replace(/\\n/gi, " ").replace(/\\([,;\\])/g, "$1").trim();
+  const uid = prop("UID")?.value; const ds = prop("DTSTART"); if (!uid || !ds) return null;
+  const start = icsTime(ds.value, ds.params); if (!start) return null;
+  const de = prop("DTEND"); const end = de ? icsTime(de.value, de.params) : null;
+  const who = (l: string) => { const email = (l.match(/mailto:([^\s;]+)/i)?.[1] || "").toLowerCase(); const name = l.match(/CN=("?)([^";:]+)\1/i)?.[2]?.trim() || null; return email ? { email, name: name && !name.includes("@") ? name : null } : null; };
+  const attendees = lines.filter((l) => /^ATTENDEE[;:]/i.test(l)).map(who).filter(Boolean) as { email: string; name: string | null }[];
+  const org = lines.find((l) => /^ORGANIZER[;:]/i.test(l));
+  return {
+    uid, method, summary: unesc(prop("SUMMARY")?.value || "(no title)"), start: start.at, end: end?.at || null, allDay: start.allDay, tzid: start.tzid,
+    rrule: prop("RRULE")?.value || null, organizer: org ? who(org)?.email || null : null, attendees, location: prop("LOCATION")?.value ? unesc(prop("LOCATION")!.value) : null,
+    cancelled: method === "CANCEL" || /^CANCELLED$/i.test(prop("STATUS")?.value || ""), recurrenceId: !!prop("RECURRENCE-ID"),
+  };
+}
+/** Occurrences of a call inside a window. Handles the repeat rules calendar invitations actually use (daily, weekly, monthly; interval, until, count, weekdays). */
+export function occurrences(start: Date, rrule: string | null | undefined, from: Date, to: Date, tz = "UTC", max = 60): Date[] {
+  if (!rrule) return start >= from && start <= to ? [start] : [];
+  const kv = Object.fromEntries(rrule.replace(/^RRULE:/i, "").split(";").map((p) => { const [k, v] = p.split("="); return [k.toUpperCase(), v || ""]; }));
+  const freq = kv.FREQ, interval = Math.max(1, Number(kv.INTERVAL || 1)), count = kv.COUNT ? Number(kv.COUNT) : Infinity;
+  const until = kv.UNTIL ? icsTime(kv.UNTIL.length === 8 ? kv.UNTIL : kv.UNTIL.replace(/Z?$/, "Z"), "")?.at.getTime() ?? Infinity : Infinity;
+  if (!["DAILY", "WEEKLY", "MONTHLY"].includes(freq)) return start >= from && start <= to ? [start] : [];
+  const p0 = tzParts(start, tz); const days = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+  const byday = freq === "WEEKLY" && kv.BYDAY ? kv.BYDAY.split(",").map((d) => days.indexOf(d.slice(-2))).filter((d) => d >= 0).sort() : [p0.dow];
+  const out: Date[] = []; let n = 0;
+  for (let step = 0; step < 800 && n < count; step++) {
+    const batch: Date[] = [];
+    if (freq === "DAILY") batch.push(zonedToUtc(p0.y, p0.m, p0.d + step * interval, p0.h, p0.mi, p0.s, tz));
+    else if (freq === "MONTHLY") batch.push(zonedToUtc(p0.y, p0.m + step * interval, p0.d, p0.h, p0.mi, p0.s, tz));
+    else for (const wd of byday) batch.push(zonedToUtc(p0.y, p0.m, p0.d - p0.dow + wd + step * interval * 7, p0.h, p0.mi, p0.s, tz));
+    for (const at of batch) {
+      if (at.getTime() < start.getTime() - 1000) continue;
+      if (at.getTime() > until || n >= count) return out;
+      n++;
+      if (at > to) return out;
+      if (at >= from) { out.push(at); if (out.length >= max) return out; }
+    }
+  }
+  return out;
+}
+/** "Invitation: Tiffany x Shutterfly | Rootfor @ Fri Dec 4, 2026 12pm - 12:30pm (PST) (Victoria Steele)" -> verb + title. */
+export function parseInviteSubject(subject: unknown): { verb: string; title: string } | null {
+  const m = String(subject ?? "").match(/^\s*(Invitation|Updated invitation|Accepted|Tentatively accepted|Declined|Canceled event|Cancelled event|Updated invitation with note|Invitation from Google Calendar)\s*:\s*(.+?)(?:\s+@\s+.+)?$/i);
+  return m ? { verb: m[1].toLowerCase(), title: m[2].trim() } : null;
+}
+
+// ── nudges ────────────────────────────────────────────────────────────────
+export type NudgeDeal = {
+  id: string; brand: string; roster_creator_id: string; owner_id: string | null; stage: Stage; due_at: string | null; go_live_at: string | null;
+  live_at: string | null; invoice_sent_at: string | null; net_terms: number | null; payment_due_at: string | null; brand_paid_at: string | null;
+  project_month: string | null; last_activity_at: string | null; created_at: string; ledger_status: string | null; fee: number | null;
+};
+export type NudgeCreator = { id: string; name: string; manager_id: string | null; active: boolean };
+export type NudgeSpec = { user_id: string; kind: string; dedupe_key: string; project_id: string | null; roster_creator_id: string | null; title: string; detail: string | null; severity: 1 | 2 | 3 };
+const short = (isoDate: string) => new Date(isoDate.slice(0, 10) + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+/** Everything that needs someone today. Recomputed from scratch each run; the caller opens new ones and closes the ones that no longer apply. */
+export function computeNudges(input: { deals: NudgeDeal[]; creators: NudgeCreator[]; pendingApprovals: number; admins: string[]; fallbackOwner: string }, today: string): NudgeSpec[] {
+  const out: NudgeSpec[] = [];
+  const creators = new Map(input.creators.map((c) => [c.id, c]));
+  const first = (id: string) => (creators.get(id)?.name || "Creator").split(/\s+/)[0];
+  const full = (id: string) => creators.get(id)?.name || "Creator";
+  for (const d of input.deals) {
+    const who = d.owner_id || creators.get(d.roster_creator_id)?.manager_id || input.fallbackOwner;
+    const base = { user_id: who, project_id: d.id, roster_creator_id: d.roster_creator_id };
+    const name = first(d.roster_creator_id), brand = brandCore(d.brand);
+    if (d.stage === "invoiced") {
+      const due = d.payment_due_at || (d.invoice_sent_at ? addDays(d.invoice_sent_at, d.net_terms || 30) : null);
+      const late = due ? daysBetween(due, today) : /overdue|late/i.test(d.ledger_status || "") ? 1 : 0;
+      if (late > 0) out.push({ ...base, kind: "payment_late", dedupe_key: `payment_late:${d.id}`, title: `${brand} is ${due ? plural(late, "day") + " late" : "overdue"} paying for ${name}`, detail: due ? `Was due ${short(due)}${d.net_terms ? `, net ${d.net_terms}` : ""}` : "Marked overdue on the payment tracker", severity: late > 14 || !due ? 3 : 2 });
+    }
+    if (d.stage === "paid" && d.brand_paid_at && daysBetween(d.brand_paid_at, today) >= 5)
+      out.push({ ...base, kind: "payout_due", dedupe_key: `payout_due:${d.id}`, title: `${name} hasn't been paid for ${brand}`, detail: `${brand} paid on ${short(d.brand_paid_at)}`, severity: daysBetween(d.brand_paid_at, today) >= 10 ? 3 : 2 });
+    if (d.stage === "booked" || d.stage === "production") {
+      if (d.due_at) {
+        const over = daysBetween(d.due_at, today);
+        if (over > 0 && over <= 60) out.push({ ...base, kind: "content_overdue", dedupe_key: `content_overdue:${d.id}`, title: `${name}'s ${brand} content was due ${short(d.due_at)}`, detail: `${plural(over, "day")} ago and nothing is live yet`, severity: over > 5 ? 3 : 2 });
+        else if (over <= 0 && over >= -2) out.push({ ...base, kind: "content_due", dedupe_key: `content_due:${d.id}`, title: `${name}'s ${brand} content is due ${over === 0 ? "today" : over === -1 ? "tomorrow" : short(d.due_at)}`, detail: null, severity: 1 });
+      }
+    }
+    if (d.stage === "live" && d.live_at && !d.invoice_sent_at && daysBetween(d.live_at, today) >= 7 && daysBetween(d.live_at, today) <= 90)
+      out.push({ ...base, kind: "invoice_missing", dedupe_key: `invoice_missing:${d.id}`, title: `${brand} x ${name} went live ${short(d.live_at)} with no invoice yet`, detail: `${plural(daysBetween(d.live_at, today), "day")} since it posted`, severity: 2 });
+    if (d.stage === "negotiating") {
+      const last = (d.last_activity_at || d.created_at || "").slice(0, 10);
+      const quiet = last ? daysBetween(last, today) : 0;
+      if (quiet >= 5 && quiet <= 45) out.push({ ...base, kind: "stalled", dedupe_key: `stalled:${d.id}`, title: `${brand} x ${name} has been quiet for ${plural(quiet, "day")}`, detail: "No email either way since " + short(last), severity: quiet >= 10 ? 2 : 1 });
+    }
+  }
+  // a creator with nothing on the books for next month, from the 15th
+  if (Number(today.slice(8, 10)) >= 15) {
+    const next = monthNear((Number(today.slice(5, 7)) % 12) + 1, today, 0);
+    for (const c of input.creators) {
+      if (!c.active) continue;
+      const has = input.deals.some((d) => d.roster_creator_id === c.id && d.stage !== "negotiating" && d.stage !== "lost" && (d.project_month === next || (d.due_at || "").slice(0, 7) === next.slice(0, 7) || (d.go_live_at || "").slice(0, 7) === next.slice(0, 7)));
+      if (!has) out.push({ user_id: c.manager_id || input.fallbackOwner, kind: "no_deal", dedupe_key: `no_deal:${c.id}:${next.slice(0, 7)}`, project_id: null, roster_creator_id: c.id, title: `${full(c.id)} has nothing booked for ${monthLabel(next, true)}`, detail: null, severity: Number(today.slice(8, 10)) >= 24 ? 3 : 2 });
+    }
+  }
+  if (input.pendingApprovals > 0) for (const a of input.admins)
+    out.push({ user_id: a, kind: "approve", dedupe_key: "approve", project_id: null, roster_creator_id: null, title: `${plural(input.pendingApprovals, "item")} from the inbox ${input.pendingApprovals === 1 ? "needs" : "need"} a yes or no`, detail: null, severity: 1 });
+  return out;
+}
+
+// ── what an event does to a deal ──────────────────────────────────────────
+export type CrmEventKind = "offer" | "accepted" | "booked" | "dates" | "content" | "live" | "invoice" | "payment_in" | "payout" | "lost";
+export type EventPayload = {
+  brand?: string | null; rate?: number | null; currency?: string | null; deliverables?: string | null; usage?: string | null; exclusivity?: string | null;
+  timeline?: string | null; due?: string | null; live?: string | null; live_url?: string | null; net_terms?: number | null; amount?: number | null;
+  reason?: string | null; contact_name?: string | null; contact_email?: string | null; [k: string]: unknown;
+};
+export type DealRow = DealLike & {
+  booked_at?: string | null; brand_rate?: number | null; fee?: number | null; commission?: number | null; deliverables?: string | null; usage?: string | null;
+  due_at?: string | null; go_live_at?: string | null; net_terms?: number | null; payment_due_at?: string | null; notes?: string | null; currency?: string | null;
+  contact_name?: string | null; contact_email?: string | null; live_url?: string | null;
+};
+const blank = (v: unknown) => v == null || v === "";
+/**
+ * The fields an event writes. With no deal yet, `create` is the new deal. Money and scope from an email only fill blanks
+ * (the trackers and hand edits win); dates and status moves are written, and a status never moves backwards.
+ */
+export function eventEffect(kind: CrmEventKind, p: EventPayload, deal: DealRow | null, o: { commissionRate: number; at: string }): { patch: Record<string, unknown>; create: Record<string, unknown> | null } {
+  const day = o.at.slice(0, 10);
+  const rate = p.rate != null && p.rate > 0 ? Number(p.rate) : null;
+  const scope: Record<string, unknown> = {};
+  if (rate != null) { scope.brand_rate = rate; scope.commission = +(rate * o.commissionRate).toFixed(2); scope.fee = +(rate * (1 - o.commissionRate)).toFixed(2); }
+  if (p.currency) scope.currency = p.currency;
+  if (p.deliverables) scope.deliverables = p.deliverables;
+  const terms = [p.usage ? `Usage: ${p.usage}` : null, p.exclusivity ? `Exclusivity: ${p.exclusivity}` : null].filter(Boolean).join(" ");
+  if (terms) scope.usage = terms;
+  if (p.timeline) scope.notes = p.timeline;
+  if (p.due) scope.due_at = p.due;
+  if (p.live) scope.go_live_at = p.live;
+  if (p.contact_name) scope.contact_name = p.contact_name;
+  if (p.contact_email) scope.contact_email = p.contact_email;
+  const fill = (src: Record<string, unknown>) => Object.fromEntries(Object.entries(src).filter(([k]) => blank((deal as Record<string, unknown> | null)?.[k])));
+  const cur = deal ? dealStage(deal) : null;
+  const behind = (s: Stage) => !deal || rank(cur) < rank(s);
+
+  if (!deal) {
+    if (kind === "offer") return { patch: {}, create: { ...scope, status: "negotiating", visible: false } };
+    if (kind === "accepted" || kind === "booked") return { patch: {}, create: { ...scope, status: "confirmed", visible: true, booked_at: o.at } };
+    return { patch: {}, create: null };
+  }
+  const patch: Record<string, unknown> = {};
+  switch (kind) {
+    case "offer": Object.assign(patch, fill(scope)); break;
+    case "accepted":
+    case "booked":
+      Object.assign(patch, fill(scope));
+      if (cur === "negotiating" || cur === "lost") { patch.status = "confirmed"; patch.visible = true; }
+      if (!deal.booked_at) patch.booked_at = o.at;
+      break;
+    case "dates": if (p.due) patch.due_at = p.due; if (p.live) patch.go_live_at = p.live; break;
+    case "content": if (cur === "booked") patch.status = "in_production"; break;
+    case "live":
+      if (!deal.live_at) patch.live_at = p.live || day;
+      if (p.live_url && !deal.live_url) patch.live_url = p.live_url;
+      if (behind("live")) patch.status = "delivered";
+      break;
+    case "invoice": {
+      if (!deal.invoice_sent_at) patch.invoice_sent_at = day;
+      if (p.net_terms && !deal.net_terms) patch.net_terms = p.net_terms;
+      const net = Number(p.net_terms || deal.net_terms || 0);
+      if (!deal.payment_due_at && net) patch.payment_due_at = addDays(String(deal.invoice_sent_at || day), net);
+      if (behind("invoiced")) patch.status = "invoiced";
+      break;
+    }
+    case "payment_in": if (!deal.brand_paid_at) patch.brand_paid_at = day; if (behind("invoiced")) patch.status = "invoiced"; break;
+    case "payout": if (!deal.paid_at) patch.paid_at = day; patch.status = "paid"; break;
+    case "lost": if (cur === "negotiating" || cur === "booked") { patch.status = "lost"; if (p.reason) patch.lost_reason = String(p.reason).slice(0, 200); } break;
+  }
+  return { patch, create: null };
+}
+
+/** Which of a creator's deals an inbox event is about: same brand, in a stage the event makes sense for, newest first. */
+export function dealForEvent<T extends DealLike & { id: string; brand: string; created_at?: string | null }>(kind: CrmEventKind, brand: string, deals: T[]): T | null {
+  const want: Record<CrmEventKind, Stage[]> = {
+    offer: ["negotiating", "booked"], accepted: ["negotiating", "booked"], booked: ["negotiating", "booked"], dates: ["booked", "production", "negotiating"],
+    content: ["production", "booked"], live: ["production", "booked"], invoice: ["live", "production", "booked", "invoiced"], payment_in: ["invoiced", "live"],
+    payout: ["paid", "invoiced", "live"], lost: ["negotiating", "booked"],
+  };
+  const order = want[kind];
+  const c = deals.map((d) => ({ d, sim: brandSimilarity(brand, d.brand), at: order.indexOf(dealStage(d)) })).filter((x) => x.sim >= 0.7 && x.at >= 0);
+  c.sort((a, b) => a.at - b.at || b.sim - a.sim || String(b.d.created_at || "").localeCompare(String(a.d.created_at || "")));
+  return c[0]?.d || null;
+}
+
+// ── formatting shared by the app and the pushes ───────────────────────────
+export function money(n: number | null | undefined, currency = "USD", cents = false): string {
+  if (n == null || !isFinite(Number(n))) return "";
+  const v = Number(n);
+  const s = v.toLocaleString("en-US", { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
+  return `${currency === "CAD" ? "CA$" : "$"}${s}`;
+}
