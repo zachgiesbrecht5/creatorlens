@@ -11,7 +11,7 @@ import {
   parseWise, parseIcs, parseOffer, unquote, acceptanceSignal, isOfferSubject, subjectBrand, findCreators, matchCreator, brandSimilarity, dealStage, dealForEvent,
   normEmail, emailsIn, domainOf, crmKey, money, occurrences, cleanSubject, STAGE_LABEL, type CrmEventKind, type EventPayload,
 } from "@creatorlens/engine";
-import { googleToken, gmailList, gmailMessage, header, bodyText, calendarText, firstLink } from "./google";
+import { googleToken, gmailList, gmailMessage, header, bodyText, calendarText, firstLink, GmailError } from "./google";
 import { type Ctx, type Deal, applyEvent, logEvent, patchDeal, saveSettings, log } from "./store";
 import { recordSpend, noteModelError, noteAnyModelError, modelPaused, errorPaused, cleanForModel } from "../spend";
 
@@ -51,6 +51,7 @@ function ownerOf(ctx: Ctx, m: Mail): string {
 const isTeam = (ctx: Ctx, e: string) => ctx.teamByEmail.has(normEmail(e));
 const creatorAddrs = (ctx: Ctx) => new Set(ctx.roster.flatMap((r) => [...(r.emails || []), r.creator_email || ""]).map(normEmail).filter(Boolean));
 const first = (name: string) => name.split(/\s+/)[0];
+const teamFirsts = (ctx: Ctx) => ctx.team.map((t) => first(t.name || t.email.split("@")[0]));
 const dealsOf = (deals: Deal[], rosterId: string) => deals.filter((d) => d.roster_creator_id === rosterId);
 
 // ── Wise ──────────────────────────────────────────────────────────────────
@@ -101,7 +102,7 @@ async function onWise(ctx: Ctx, deals: Deal[], m: Mail): Promise<string> {
 
 // ── calendar ──────────────────────────────────────────────────────────────
 function callLinks(ctx: Ctx, deals: Deal[], title: string, attendees: string[], organizer: string | null) {
-  const hit = findCreators({ subject: title, body: "", addresses: attendees }, ctx.roster)[0];
+  const hit = findCreators({ subject: title, body: "", addresses: attendees }, ctx.roster, teamFirsts(ctx))[0];
   const brand = subjectBrand(title, ctx.roster);
   const deal = hit && brand ? dealsOf(deals, hit.id).filter((d) => dealStage(d) !== "lost" && brandSimilarity(brand, d.brand) >= 0.7).sort((a, b) => b.created_at.localeCompare(a.created_at))[0] : null;
   const team = (e: string | null) => (e ? ctx.teamByEmail.get(normEmail(e)) : undefined);
@@ -147,7 +148,7 @@ async function learnAddresses(ctx: Ctx, rosterId: string, addrs: string[]) {
   await ctx.sb.from("roster_creators").update({ emails: r.emails }).eq("id", r.id);
 }
 async function onOffer(ctx: Ctx, deals: Deal[], m: Mail): Promise<string | null> {
-  const hits = findCreators({ subject: m.subject, body: m.fresh, addresses: m.all }, ctx.roster);
+  const hits = findCreators({ subject: m.subject, body: m.fresh, addresses: m.all }, ctx.roster, teamFirsts(ctx));
   if (m.sent) {
     const offer = parseOffer(m.fresh); if (!offer) return null;
     // the offer is to whoever it was sent to; a name in the subject is the fallback
@@ -267,19 +268,30 @@ export async function readMailbox(ctx: Ctx, deals: Deal[]): Promise<number> {
   const now = Date.now();
   const cursor = Number(ctx.settings.mail_cursor) || now - Number(ctx.settings.mail_backfill_days || 14) * 864e5;
   const end = Math.min(now, cursor + WINDOW_MS);
-  const listed = await gmailList(g.token, `after:${Math.floor(cursor / 1000) - 2} before:${Math.floor(end / 1000) + 2} ${QUERY}`, 900);
-  if (!Array.isArray(listed)) { await saveSettings(ctx, { ...stamp, mail_note: listed.error === 403 ? "Reconnect Gmail in Settings to allow read-only inbox access." : `Gmail error ${listed.error}` }); return 0; }
-  const ids = listed.reverse();                              // Gmail lists newest first; work oldest first
+  // Gmail can ask us to slow down, or refuse because the read grant is missing. Either way: stop, mark nothing read, say why.
+  const gmailTrouble = async (e: unknown) => {
+    if (!(e instanceof GmailError)) throw e;
+    log("gmail", e.message);
+    await saveSettings(ctx, { ...stamp, mail_note: e.limited ? "Gmail asked us to slow down. Reading picks up again in a few minutes." : e.status === 401 || e.status === 403 ? "Reconnect Gmail in Settings to allow read-only inbox access." : `Gmail error ${e.status}` });
+  };
+  let ids: { id: string; threadId: string }[];
+  try { ids = (await gmailList(g.token, `after:${Math.floor(cursor / 1000) - 2} before:${Math.floor(end / 1000) + 2} ${QUERY}`, 900)).reverse(); }      // Gmail lists newest first; work oldest first
+  catch (e) { await gmailTrouble(e); return 0; }
+  // "gone" was an early catch-all for any failed fetch; those are read again. "missing" is a message that really no longer exists.
   const seen = new Set<string>();
-  for (let i = 0; i < ids.length; i += 200) { const { data } = await ctx.sb.from("crm_mail_seen").select("message_id").eq("org_id", ctx.orgId).in("message_id", ids.slice(i, i + 200).map((x) => x.id)); for (const s of data || []) seen.add(s.message_id); }
-  const todo = ids.filter((x) => !seen.has(x.id)).slice(0, PER_RUN);
-  const left = ids.filter((x) => !seen.has(x.id)).length - todo.length;
+  for (let i = 0; i < ids.length; i += 200) { const { data } = await ctx.sb.from("crm_mail_seen").select("message_id").eq("org_id", ctx.orgId).neq("verdict", "gone").in("message_id", ids.slice(i, i + 200).map((x) => x.id)); for (const s of data || []) seen.add(s.message_id); }
+  const unseen = ids.filter((x) => !seen.has(x.id));
+  const todo = unseen.slice(0, PER_RUN);
+  let left = unseen.length - todo.length; let stopped = false;
   const queue: Queued[] = []; const verdicts: { message_id: string; thread_id: string; verdict: string }[] = []; const tally: Record<string, number> = {};
-  for (const ref of todo) {
+  for (const [n, ref] of todo.entries()) {
     let verdict = "skip";
+    let raw: any;
+    try { raw = await gmailMessage(g.token, ref.id); }
+    catch (e) { await gmailTrouble(e); left += todo.length - n; stopped = true; break; }
+    await new Promise((r) => setTimeout(r, 70));          // an easy pace: about ten messages a second at most
     try {
-      const raw = await gmailMessage(g.token, ref.id);
-      if (!raw) { verdicts.push({ message_id: ref.id, thread_id: ref.threadId, verdict: "gone" }); continue; }
+      if (!raw) { verdicts.push({ message_id: ref.id, thread_id: ref.threadId, verdict: "missing" }); continue; }
       const m = readMail(ctx, raw, mailbox);
       const hasInvite = /text\/calendar|\.ics"/i.test(JSON.stringify(raw.payload?.parts || []).slice(0, 20000));
       if (/@(.*\.)?wise\.com$/i.test(m.fromEmail)) verdict = await onWise(ctx, deals, m);
@@ -290,7 +302,7 @@ export async function readMailbox(ctx: Ctx, deals: Deal[]): Promise<number> {
         const offer = isOfferSubject(m.subject) || (m.sent && /^\s*\*?brand\*?\s*:/im.test(m.fresh)) ? await onOffer(ctx, deals, m) : null;
         if (offer) verdict = offer;
         else {
-          const creators = findCreators({ subject: m.subject, body: m.fresh, addresses: m.all }, ctx.roster).map((h) => h.id);
+          const creators = findCreators({ subject: m.subject, body: m.fresh, addresses: m.all }, ctx.roster, teamFirsts(ctx)).map((h) => h.id);
           const internal = m.sent && [...m.to, ...m.cc].every((e) => isTeam(ctx, e));
           if (creators.length && !internal) {
             const brand = subjectBrand(m.subject, ctx.roster);
@@ -308,12 +320,12 @@ export async function readMailbox(ctx: Ctx, deals: Deal[]): Promise<number> {
   // so the cursor keeps moving and payments, calls and offers are never held up behind it.
   const budgetOpen = async () => !!client && !modelPaused() && !errorPaused() && (await spentToday(ctx)) < CRM_BUDGET;
   const backlog: Queued[] = [];
-  if (await budgetOpen()) {
+  if (!stopped && (await budgetOpen())) {
     const { data: later } = await ctx.sb.from("crm_mail_seen").select("message_id,thread_id").eq("org_id", ctx.orgId).eq("verdict", "model_later").order("seen_at").limit(36);
     for (const l of later || []) {
-      const raw = await gmailMessage(g.token, l.message_id);
+      let raw: any; try { raw = await gmailMessage(g.token, l.message_id); } catch (e) { await gmailTrouble(e); stopped = true; break; }
       const m = raw ? readMail(ctx, raw, mailbox) : null;
-      const creators = m ? findCreators({ subject: m.subject, body: m.fresh, addresses: m.all }, ctx.roster).map((h) => h.id) : [];
+      const creators = m ? findCreators({ subject: m.subject, body: m.fresh, addresses: m.all }, ctx.roster, teamFirsts(ctx)).map((h) => h.id) : [];
       if (!m || !creators.length) { verdicts.push({ message_id: l.message_id, thread_id: l.thread_id || "", verdict: "skip" }); continue; }
       backlog.push({ m, creators, brand: subjectBrand(m.subject, ctx.roster) });
     }
@@ -329,12 +341,13 @@ export async function readMailbox(ctx: Ctx, deals: Deal[]): Promise<number> {
   }
   for (const q of pending) verdicts.push({ message_id: q.m.id, thread_id: q.m.threadId, verdict: done.has(q.m.id) ? "model" : "model_later" });
   for (let i = 0; i < verdicts.length; i += 200) await ctx.sb.from("crm_mail_seen").upsert(verdicts.slice(i, i + 200).map((v) => ({ ...v, org_id: ctx.orgId, seen_at: new Date().toISOString() })), { onConflict: "org_id,message_id" });
-  const caughtUp = left <= 0;
+  const caughtUp = left <= 0 && !stopped;
   const behind = now - end > 3600e3;
-  await saveSettings(ctx, {
+  if (!stopped) await saveSettings(ctx, {
     ...stamp, ...(caughtUp ? { mail_cursor: end } : {}),
     mail_note: !client ? "Reading mail without the model (no API key): offers, payments and calls only." : budgetHit && pending.length ? (modelPaused() ? "Brand threads are waiting: the Anthropic API key is out of credit. Offers, payments and calls are still read." : "Brand threads are waiting on today's reading budget; offers, payments and calls are up to date.") : behind || left > 0 ? `Catching up: read through ${new Date(caughtUp ? end : cursor).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: ctx.tz })}` : null,
   });
-  if (todo.length) log("mail", JSON.stringify({ window: [new Date(cursor).toISOString(), new Date(end).toISOString()], listed: ids.length, read: todo.length, left, tally, moved }));
-  return todo.length;
+  const read = Object.values(tally).reduce((a, b) => a + b, 0);
+  if (todo.length) log("mail", JSON.stringify({ window: [new Date(cursor).toISOString(), new Date(end).toISOString()], listed: ids.length, read, left, tally, moved, ...(stopped ? { stopped: true } : {}) }));
+  return stopped ? 0 : read;
 }

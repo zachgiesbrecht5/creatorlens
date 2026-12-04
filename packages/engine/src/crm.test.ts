@@ -345,6 +345,11 @@ describe("who and what an email is about", () => {
     expect(findCreators({ subject: "Cafe Andy x Oat Milk", body: "", addresses: [] }, roster).map((h) => h.id)).toEqual(["ca"]);
     expect(findCreators({ subject: "Paid collab for Jimmy x Wipes", body: "", addresses: [] }, roster).map((h) => h.id)).toEqual(["jm"]);
     expect(subjectBrand("Blue Bottle Cafe x Chris", roster)).toBe("Blue Bottle Cafe");
+    // "Victoria" is how the trackers write Vic, and also a teammate: fine in a sheet cell, not trusted in a subject
+    const withVic = [...roster, { id: "vr", name: "Vic Romero", handle: "vicccromero", aliases: ["Vic", "Victoria"] }];
+    expect(matchCreator("Victoria", withVic)?.id).toBe("vr");
+    expect(findCreators({ subject: "Zach x Victoria weekly", body: "", addresses: [] }, withVic, ["Zach", "Victoria"])).toEqual([]);
+    expect(findCreators({ subject: "Vic x Thrift Shop", body: "", addresses: [] }, withVic, ["Zach", "Victoria"]).map((h) => h.id)).toEqual(["vr"]);
   });
 });
 

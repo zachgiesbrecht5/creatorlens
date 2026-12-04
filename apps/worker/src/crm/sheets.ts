@@ -195,8 +195,9 @@ export async function syncCrmSheets(ctx: Ctx, deals: Deal[]): Promise<boolean> {
   const bookings = await syncBookings(ctx, deals, g.token, unmatched);
   const err = (ledger as any)?.error || (bookings as any)?.error || null;
   const now = new Date().toISOString();
+  const ignored = new Set<string>(ctx.settings.sheets_ignored || []);
   await saveSettings(ctx, {
-    sheets_checked_at: now, sheets_note: err, sheets_unmatched: [...unmatched].slice(0, 20),
+    sheets_checked_at: now, sheets_note: err, sheets_unmatched: [...unmatched].filter((n) => !ignored.has(n)).slice(0, 20),
     ...(ledger && !(ledger as any).error ? { ledger_synced_at: now } : {}), ...(bookings && !(bookings as any).error ? { bookings_synced_at: now } : {}), ...(!err ? { sheets_synced_at: now } : {}),
   });
   log("sheets", JSON.stringify({ trackers, ledger, bookings, unmatched: [...unmatched] }));

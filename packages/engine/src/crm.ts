@@ -177,7 +177,8 @@ const singleNames = (r: RosterLite) => [r.name.trim().split(/\s+/)[0], ...(r.ali
 
 export type CreatorHit = { id: string; strength: "address" | "handle" | "name" | "subject" };
 /** Which roster creators a message is about. Addresses and @handles are trusted; a bare first name only counts in an "A x B" subject. */
-export function findCreators(msg: { subject: string; body: string; addresses: string[] }, roster: RosterLite[]): CreatorHit[] {
+export function findCreators(msg: { subject: string; body: string; addresses: string[] }, roster: RosterLite[], teamNames: string[] = []): CreatorHit[] {
+  const team = new Set(teamNames.map((n) => crmKey(n)));      // a creator alias that is also a teammate's first name can't be trusted in a subject
   const hits = new Map<string, CreatorHit["strength"]>();
   const put = (id: string, s: CreatorHit["strength"]) => { if (!hits.has(id)) hits.set(id, s); };
   const addr = new Set(msg.addresses.map(normEmail).filter(Boolean));
@@ -196,11 +197,12 @@ export function findCreators(msg: { subject: string; body: string; addresses: st
   const parts = cleanSubject(subj).split(/\s+[x×+&]\s+|\s+and\s+/i);
   if (parts.length >= 2) for (const raw of parts) {
     let p = raw.replace(/\(@?[\w.]+\)|@[\w.]+/g, " "); if (p.includes(":")) p = p.slice(p.lastIndexOf(":") + 1); p = p.replace(/\s+/g, " ").trim();
+    if (team.has(crmKey(p))) continue;
     const whole = matchCreator(p, roster);
     if (whole) { put(whole.id, "subject"); continue; }
     for (const r of roster) {
       if (hits.has(r.id)) continue;
-      const hit = singleNames(r).find((n) => word(n, p));
+      const hit = singleNames(r).find((n) => !team.has(crmKey(n)) && word(n, p));
       if (hit && matchCreator(hit, roster)?.id === r.id) put(r.id, "subject");
     }
   }
@@ -586,6 +588,11 @@ export type NudgeSpec = { user_id: string; kind: string; dedupe_key: string; pro
 const short = (isoDate: string) => new Date(isoDate.slice(0, 10) + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
+/** When the brand's payment is expected: the tracker's date, else the invoice date plus the terms (45 days when the terms aren't known). */
+export function paymentDue(d: { payment_due_at?: string | null; invoice_sent_at?: string | null; net_terms?: number | null }): string | null {
+  return d.payment_due_at || (d.invoice_sent_at ? addDays(d.invoice_sent_at, d.net_terms || 45) : null);
+}
+
 /** Everything that needs someone today. Recomputed from scratch each run; the caller opens new ones and closes the ones that no longer apply. */
 export function computeNudges(input: { deals: NudgeDeal[]; creators: NudgeCreator[]; pendingApprovals: number; admins: string[]; fallbackOwner: string }, today: string): NudgeSpec[] {
   const out: NudgeSpec[] = [];
@@ -597,7 +604,7 @@ export function computeNudges(input: { deals: NudgeDeal[]; creators: NudgeCreato
     const base = { user_id: who, project_id: d.id, roster_creator_id: d.roster_creator_id };
     const name = first(d.roster_creator_id), brand = brandCore(d.brand);
     if (d.stage === "invoiced") {
-      const due = d.payment_due_at || (d.invoice_sent_at ? addDays(d.invoice_sent_at, d.net_terms || 30) : null);
+      const due = paymentDue(d);
       const late = due ? daysBetween(due, today) : /overdue|late/i.test(d.ledger_status || "") ? 1 : 0;
       if (late > 0) out.push({ ...base, kind: "payment_late", dedupe_key: `payment_late:${d.id}`, title: `${brand} is ${due ? plural(late, "day") + " late" : "overdue"} paying for ${name}`, detail: due ? `Was due ${short(due)}${d.net_terms ? `, net ${d.net_terms}` : ""}` : "Marked overdue on the payment tracker", severity: late > 14 || !due ? 3 : 2 });
     }

@@ -27,11 +27,25 @@ export async function sheetValues(token: string, sheetId: string, tab: string): 
 }
 
 // ── Gmail ─────────────────────────────────────────────────────────────────
-export async function gmailList(token: string, q: string, cap: number): Promise<{ id: string; threadId: string }[] | { error: number }> {
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Gmail said no for a reason that isn't "this message is gone": slow down, or the grant is missing. Never treat it as read. */
+export class GmailError extends Error { constructor(public status: number, public limited: boolean, body: string) { super(`gmail ${status}: ${body.slice(0, 180)}`); } }
+/** GET with patience: rate limits and 5xx are retried with a growing pause; 404 is returned for the caller to treat as missing. */
+async function gget(url: string, token: string): Promise<Response> {
+  for (let i = 0; ; i++) {
+    const r = await fetch(url, auth(token));
+    if (r.ok || r.status === 404) return r;
+    const body = await r.text().catch(() => "");
+    const limited = r.status === 429 || r.status >= 500 || (r.status === 403 && /rate|quota|limit|backend/i.test(body));
+    if (!limited || i >= 3) throw new GmailError(r.status, limited, body);
+    await sleep(1200 * (i + 1) ** 2);
+  }
+}
+export async function gmailList(token: string, q: string, cap: number): Promise<{ id: string; threadId: string }[]> {
   const out: { id: string; threadId: string }[] = []; let page = "";
   for (let i = 0; i < 12 && out.length < cap; i++) {
-    const r = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=100&q=${encodeURIComponent(q)}${page ? `&pageToken=${page}` : ""}`, auth(token));
-    if (!r.ok) return { error: r.status };
+    const r = await gget(`https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=100&q=${encodeURIComponent(q)}${page ? `&pageToken=${page}` : ""}`, token);
+    if (!r.ok) break;
     const j = (await r.json()) as any;
     out.push(...(j.messages || []));
     if (!j.nextPageToken) break;
@@ -39,12 +53,13 @@ export async function gmailList(token: string, q: string, cap: number): Promise<
   }
   return out;
 }
+/** The full message, or null when it no longer exists. */
 export async function gmailMessage(token: string, id: string): Promise<any | null> {
-  const r = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=full`, auth(token));
+  const r = await gget(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=full`, token);
   return r.ok ? r.json() : null;
 }
 export async function gmailAttachment(token: string, messageId: string, attachmentId: string): Promise<string | null> {
-  const r = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${messageId}/attachments/${attachmentId}`, auth(token));
+  const r = await gget(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${messageId}/attachments/${attachmentId}`, token);
   if (!r.ok) return null;
   const d = ((await r.json()) as any).data;
   return d ? b64(d) : null;
