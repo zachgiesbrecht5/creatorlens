@@ -24,6 +24,8 @@ const QUERY = "-in:chats -in:spam -in:trash -in:draft -category:promotions -cate
 const HINT = /(confirm|approv|signed|countersign|contract|agreement|\bsow\b|\bio\b|brief|deliverable|invoice|payment|paid|remit|net ?\d\d|go(es|ing)? live|is live|now live|posted|usage|\brate|budget|\bfee\b|offer|book|mov(e|ing) forward|pass(ing)? on|unfortunately|no longer|cancel|completed:)/i;
 const NOISE = /^(no-?reply|noreply|do-?not-?reply|notifications?|mailer-daemon|postmaster|newsletter|digest|news|marketing|calendar-notification|drive-shares-[a-z-]+|comments-noreply|workspace-noreply)@|@([a-z0-9-]+\.)*(linkedin|facebookmail|instagram|tiktok|youtube|twitter|substack|mailchimp|hubspotemail|canva|notion|slack|zoom|calendly|luma-mail|eventbrite|shopify|stripe|paypal|intuit|railway|supabase|github|vercel|anthropic|openai|porkbun|google)\.(com|so|us|app|co)$/i;
 const AUTO = /^(automatic reply|auto[- ]?reply|out of (the )?office|ooo\b|undeliverable|delivery status|accepted:|declined:)/i;
+// account housekeeping that lands in a creator's inbox: sign-ups, codes, receipts. Never a brand conversation.
+const HOUSEKEEPING = /^\s*(\[[^\]]*\]\s*)?((please\s+)?(verify|confirm|activate)\s+your\s+(e-?mail|account|address)|welcome to\b|(reset|change) your password|password reset|your (verification|login|sign[- ]?in|security) code|verification code|security alert|new (sign|log)[- ]?in\b|your (receipt|order|payment receipt|subscription)\b|thanks for (signing up|subscribing|registering)|you('|’)re (in|on the list)|unsubscribe)/i;
 
 type Mail = {
   id: string; threadId: string; at: string; from: string; fromEmail: string; to: string[]; cc: string[]; all: string[]; subject: string; text: string; fresh: string;
@@ -39,7 +41,10 @@ function readMail(ctx: Ctx, msg: any, mailbox: string): Mail {
   return {
     id: msg.id, threadId: msg.threadId, at: new Date(Number(msg.internalDate || Date.now())).toISOString(), from, fromEmail, to, cc, all: [fromEmail, ...to, ...cc, ...fwd],
     subject: header(msg, "subject"), text, fresh: unquote(text).fresh, sent: labels.includes("SENT") || ctx.teamByEmail.has(normEmail(fromEmail)),
-    reply: !!header(msg, "in-reply-to"), auto: /auto-(replied|generated)/i.test(header(msg, "auto-submitted")) || AUTO.test(header(msg, "subject")), raw: msg,
+    reply: !!header(msg, "in-reply-to"), raw: msg,
+    // machine mail: auto-replies, account housekeeping, and list or bulk mail that isn't part of a conversation
+    auto: /auto-(replied|generated)/i.test(header(msg, "auto-submitted")) || AUTO.test(header(msg, "subject")) || HOUSEKEEPING.test(cleanSubject(header(msg, "subject")))
+      || (!header(msg, "in-reply-to") && !labels.includes("SENT") && (!!header(msg, "list-unsubscribe") || !!header(msg, "list-id") || /^(bulk|list|junk)$/i.test(header(msg, "precedence").trim()))),
     url: `https://mail.google.com/mail/?authuser=${encodeURIComponent(mailbox)}#all/${msg.threadId}`,
   };
 }
@@ -190,8 +195,11 @@ async function touchThread(ctx: Ctx, deals: Deal[], m: Mail, creators: string[],
   const outside = (m.sent ? [...m.to, ...m.cc] : [m.fromEmail, ...m.to, ...m.cc]).find((e) => e && !isTeam(ctx, e) && !theirs.has(normEmail(e)) && !/rootforgroup\.com$/i.test(e));
   if (!outside) return;                                    // just us and the creator: not a brand conversation
   const { data: t } = await ctx.sb.from("crm_threads").select("messages,project_id,owner_id,brand,roster_creator_id").eq("org_id", ctx.orgId).eq("thread_id", m.threadId).maybeSingle();
-  const rosterId = t?.roster_creator_id || creators[0] || null; const b = t?.brand || brand;
+  // whoever the subject names is who the thread is about, even if an earlier message was filed under someone else
+  const named = findCreators({ subject: m.subject, body: "", addresses: [] }, ctx.roster, teamFirsts(ctx))[0]?.id || null;
+  const rosterId = named || t?.roster_creator_id || creators[0] || null; const b = t?.brand || brand;
   let projectId = t?.project_id || null;
+  if (projectId && rosterId && deals.find((d) => d.id === projectId)?.roster_creator_id !== rosterId) projectId = null;
   if (!projectId && rosterId && b) projectId = dealsOf(deals, rosterId).filter((d) => ["negotiating", "booked", "production"].includes(dealStage(d)) && brandSimilarity(b, d.brand) >= 0.7).sort((x, y) => y.created_at.localeCompare(x.created_at))[0]?.id || null;
   await ctx.sb.from("crm_threads").upsert({
     org_id: ctx.orgId, thread_id: m.threadId, roster_creator_id: rosterId, project_id: projectId, owner_id: t?.owner_id || ownerOf(ctx, m), brand: b, brand_key: b ? crmKey(b) : null,
@@ -199,6 +207,27 @@ async function touchThread(ctx: Ctx, deals: Deal[], m: Mail, creators: string[],
   }, { onConflict: "org_id,thread_id" });
   const deal = projectId ? deals.find((d) => d.id === projectId) : null;
   if (deal && (!deal.last_activity_at || deal.last_activity_at < m.at)) await patchDeal(ctx, deal, { last_activity_at: m.at, ...(deal.thread_id ? {} : { thread_id: m.threadId }) });
+}
+
+/**
+ * One-off tidy of threads filed before the reader ranked its evidence: a thread goes to the creator its subject
+ * names, and account housekeeping (sign-up and verification mail in a creator's inbox) is dropped.
+ */
+export async function tidyThreads(ctx: Ctx, deals: Deal[]): Promise<void> {
+  if (Number(ctx.settings.threads_rev || 0) >= 2) return;
+  const { data, error } = await ctx.sb.from("crm_threads").select("thread_id,subject,roster_creator_id,project_id").eq("org_id", ctx.orgId).limit(5000);
+  if (error) { log("thread tidy failed", error.message); return; }
+  let moved = 0, dropped = 0;
+  for (const t of data || []) {
+    if (HOUSEKEEPING.test(cleanSubject(t.subject || ""))) { const { error: e } = await ctx.sb.from("crm_threads").delete().eq("org_id", ctx.orgId).eq("thread_id", t.thread_id); if (!e) dropped++; continue; }
+    const named = findCreators({ subject: t.subject || "", body: "", addresses: [] }, ctx.roster, teamFirsts(ctx))[0]?.id;
+    if (!named || named === t.roster_creator_id) continue;
+    const keepDeal = t.project_id && deals.find((d) => d.id === t.project_id)?.roster_creator_id === named;
+    const { error: e } = await ctx.sb.from("crm_threads").update({ roster_creator_id: named, ...(keepDeal ? {} : { project_id: null }) }).eq("org_id", ctx.orgId).eq("thread_id", t.thread_id);
+    if (!e) moved++;
+  }
+  await saveSettings(ctx, { threads_rev: 2 });
+  log("threads tidied", JSON.stringify({ seen: (data || []).length, moved, dropped }));
 }
 
 const KINDS = ["offer", "booked", "dates", "content", "live", "invoice", "lost"] as const;

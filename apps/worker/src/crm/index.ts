@@ -3,7 +3,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadCtx, loadDeals, saveSettings, log, type Ctx } from "./store";
 import { syncCrmSheets } from "./sheets";
-import { readMailbox } from "./mail";
+import { readMailbox, tidyThreads } from "./mail";
 import { detectLive } from "./live";
 import { syncNudges } from "./nudges";
 
@@ -38,6 +38,7 @@ export async function runCrm(sb: SupabaseClient): Promise<void> {
     if (due.sheets) { last.sheets = now; try { changed = (await syncCrmSheets(ctx, deals)) || changed; } catch (e: any) { log("sheets failed", String(e?.message || e).slice(0, 200)); } }
     if (due.mail) {
       last.mail = now;
+      try { await tidyThreads(ctx, deals); } catch (e: any) { log("thread tidy failed", String(e?.message || e).slice(0, 200)); }
       // a backlog (first run, or after downtime) is worked through a few windows at a time
       try { for (let i = 0; i < 6; i++) { const before = Number(ctx.settings.mail_cursor || 0); const n = await readMailbox(ctx, deals); changed = changed || n > 0; if (!n && Number(ctx.settings.mail_cursor || 0) === before) break; if (Date.now() - now > 8 * 60e3) break; } }
       catch (e: any) { log("mail failed", String(e?.message || e).slice(0, 200)); }

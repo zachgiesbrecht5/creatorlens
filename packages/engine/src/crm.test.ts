@@ -222,8 +222,9 @@ describe("linking tracker rows to deals", () => {
     expect(facetScore(booking, { brand: "Ethos Life Insurance", month: "2026-03-01", amount: 9500 })).toBe(0);
     // a repeat booking in December is not October's finished deal
     expect(facetScore({ brand: "Pure Earth", month: "2026-12-01", amount: 2000, booked: "2026-12-01" }, { brand: "PureEarth", month: "2026-10-01", amount: 2000 })).toBe(0);
-    // slipped months need the money to agree: an unknown amount isn't enough
+    // slipped months need the money to agree: an unknown amount isn't enough, nor is an amount that only fits as a currency conversion
     expect(facetScore(booking, { brand: "Ethos Life Insurance", month: "2026-12-01", amount: null })).toBe(0);
+    expect(facetScore({ brand: "WaterWipes", month: "2026-09-01", amount: 12000, booked: "2026-09-01" }, { brand: "WaterWipes", month: "2026-11-01", amount: 17000 })).toBe(0);
     // two plain tracker rows two months apart are still two deals
     expect(facetScore({ brand: "Kroger", month: "2026-10-01", amount: 2500 }, { brand: "Kroger", month: "2026-12-01", amount: 2500 })).toBe(0);
   });
@@ -400,6 +401,16 @@ describe("who and what an email is about", () => {
     expect(matchCreator("Victoria", withVic)?.id).toBe("vr");
     expect(findCreators({ subject: "Zach x Victoria weekly", body: "", addresses: [] }, withVic, ["Zach", "Victoria"])).toEqual([]);
     expect(findCreators({ subject: "Vic x Thrift Shop", body: "", addresses: [] }, withVic, ["Zach", "Victoria"]).map((h) => h.id)).toEqual(["vr"]);
+  });
+  it("whoever the subject names comes first, ahead of an address or a mention in the body", () => {
+    // a pitch for one creator that also lists another one further down
+    const hits = findCreators({ subject: "@tiffanylinchen x Airalo", body: "Hi! We also work with @andyyyen and Tiana Michele if they are a fit.", addresses: ["rep@brand.test"] }, roster);
+    expect(hits[0].id).toBe("tf");
+    expect(hits.map((h) => h.id).sort()).toEqual(["ay", "tf", "tm"]);
+    // addressed to one creator's inbox, but the subject is about another
+    expect(findCreators({ subject: "Re: Tiffany x Card Shop", body: "", addresses: ["tiana@house.test"] }, roster).map((h) => h.id)).toEqual(["tf", "tm"]);
+    // nothing in the subject: the address wins over a name in the body
+    expect(findCreators({ subject: "Checking in", body: "Loved what @andyyyen posted last week.", addresses: ["tiana@house.test"] }, roster).map((h) => h.id)).toEqual(["tm", "ay"]);
   });
 });
 

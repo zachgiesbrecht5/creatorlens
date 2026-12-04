@@ -179,22 +179,28 @@ const GENERIC = new Set(["cafe", "the", "team", "studio", "official", "tech", "m
 const singleNames = (r: RosterLite) => [r.name.trim().split(/\s+/)[0], ...(r.aliases || []).filter((a) => !/\s/.test(a.trim()))].filter((n) => n.length >= 3 && !GENERIC.has(n.toLowerCase()));
 
 export type CreatorHit = { id: string; strength: "address" | "handle" | "name" | "subject" };
-/** Which roster creators a message is about. Addresses and @handles are trusted; a bare first name only counts in an "A x B" subject. */
+/**
+ * Which roster creators a message is about, best evidence first: named in the subject, then an address on the
+ * message, then a mention in the body. Addresses and @handles are trusted; a bare first name only counts in an
+ * "A x B" subject.
+ */
 export function findCreators(msg: { subject: string; body: string; addresses: string[] }, roster: RosterLite[], teamNames: string[] = []): CreatorHit[] {
   const team = new Set(teamNames.map((n) => crmKey(n)));      // a creator alias that is also a teammate's first name can't be trusted in a subject
-  const hits = new Map<string, CreatorHit["strength"]>();
-  const put = (id: string, s: CreatorHit["strength"]) => { if (!hits.has(id)) hits.set(id, s); };
+  const hits = new Map<string, CreatorHit["strength"]>(); const rank = new Map<string, number>();
+  // rank: 0 named in the subject, 1 an address on the message, 2 a mention further down
+  const put = (id: string, s: CreatorHit["strength"], at: number) => { if (!hits.has(id)) hits.set(id, s); rank.set(id, Math.min(rank.get(id) ?? 9, at)); };
   const addr = new Set(msg.addresses.map(normEmail).filter(Boolean));
   const subj = stripAccents(msg.subject || ""); const head = stripAccents((msg.subject || "") + "\n" + (msg.body || "").slice(0, 1500));
-  const headLow = head.toLowerCase();
+  const headLow = head.toLowerCase(), subjLow = subj.toLowerCase();
   const word = (needle: string, hay: string) => new RegExp(`(^|[^a-z0-9])${needle.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`, "i").test(hay);
   for (const r of roster) {
     const mine = [...(r.emails || []), r.creator_email || ""].map(normEmail).filter(Boolean);
-    if (mine.some((e) => addr.has(e))) put(r.id, "address");
+    if (mine.some((e) => addr.has(e))) put(r.id, "address", 1);
     const h = String(r.handle || "").replace(/^@/, "").toLowerCase();
-    if (h && (headLow.includes("@" + h) || (h.length >= 6 && word(h, headLow)))) put(r.id, "handle");
+    const handleIn = (hay: string) => !!h && (hay.includes("@" + h) || (h.length >= 6 && word(h, hay)));
+    if (handleIn(headLow)) put(r.id, "handle", handleIn(subjLow) ? 0 : 2);
     const names = [r.name, ...(r.aliases || [])].filter((n) => n && n.trim().split(/\s+/).length >= 2);
-    if (names.some((n) => word(stripAccents(n), head))) put(r.id, "name");
+    if (names.some((n) => word(stripAccents(n), head))) put(r.id, "name", names.some((n) => word(stripAccents(n), subj)) ? 0 : 2);
   }
   // "Tiffany x Shutterfly": a part of an "A x B" subject that is a creator, or carries a creator's single-word name
   const parts = cleanSubject(subj).split(/\s+[x×+&]\s+|\s+and\s+/i);
@@ -202,14 +208,14 @@ export function findCreators(msg: { subject: string; body: string; addresses: st
     let p = raw.replace(/\(@?[\w.]+\)|@[\w.]+/g, " "); if (p.includes(":")) p = p.slice(p.lastIndexOf(":") + 1); p = p.replace(/\s+/g, " ").trim();
     if (team.has(crmKey(p))) continue;
     const whole = matchCreator(p, roster);
-    if (whole) { put(whole.id, "subject"); continue; }
+    if (whole) { put(whole.id, "subject", 0); continue; }
     for (const r of roster) {
-      if (hits.has(r.id)) continue;
+      if (rank.get(r.id) === 0) continue;
       const hit = singleNames(r).find((n) => !team.has(crmKey(n)) && word(n, p));
-      if (hit && matchCreator(hit, roster)?.id === r.id) put(r.id, "subject");
+      if (hit && matchCreator(hit, roster)?.id === r.id) put(r.id, "subject", 0);
     }
   }
-  return [...hits].map(([id, strength]) => ({ id, strength }));
+  return [...hits].map(([id, strength]) => ({ id, strength })).sort((a, b) => (rank.get(a.id) ?? 9) - (rank.get(b.id) ?? 9));
 }
 
 // ── subjects ──────────────────────────────────────────────────────────────
@@ -430,14 +436,14 @@ function amountScore(a: number | null, b: number | null): number {
 }
 /**
  * 0..1 that two tracker rows are the same deal. Different money never links; nor do months two apart, unless
- * it's a booking whose work slipped later and the money still agrees.
+ * it's a booking whose work slipped later and the money agrees exactly.
  */
 export function facetScore(a: Facet, b: Facet): number {
   const as = amountScore(a.amount, b.amount); if (as < 0) return 0;
   let bs = brandSimilarity(a.brand, b.brand);
   if (bs < 0.7) { bs = as >= 1 ? brandLoose(a.brand, b.brand) : 0; if (bs < 0.7) return 0; }
   const ms = monthScore(a, b); if (ms < 0) return 0;
-  if (ms === 0.4 && as < 0.7) return 0;
+  if (ms === 0.4 && as < 0.8) return 0;      // slipped months need the money to agree outright (or but for tax): not a currency guess, a split, or an unknown
   return +(bs * 0.5 + ms * 0.28 + as * 0.22).toFixed(3);
 }
 /** Best one-to-one pairing between new rows and existing deals (same creator): highest scores are paired first. */

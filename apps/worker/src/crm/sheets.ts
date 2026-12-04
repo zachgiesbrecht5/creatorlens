@@ -194,7 +194,7 @@ async function syncLedger(ctx: Ctx, deals: Deal[], token: string, unmatched: Set
 const REFS: [RefCol, Source][] = [["tracker_ref", "tracker"], ["bookings_ref", "bookings"], ["ledger_ref", "ledger"]];
 const FILL = ["deliverables", "usage", "notes", "due_at", "go_live_at", "live_at", "live_url", "brand_rate", "fee", "commission", "net_terms", "invoice_sent_at", "payment_due_at", "brand_paid_at", "paid_at", "booked_month", "project_month", "ledger_status", "contact_email", "contact_name", "title"] as const;
 const STATUS_RANK = ["negotiating", "confirmed", "in_production", "delivered", "invoiced", "paid"];
-const RECONCILE_DEFAULT: "apply" | "report" | "off" = "report";
+const RECONCILE_DEFAULT: "apply" | "report" | "off" = "apply";
 const RECONCILE_MAX = 40;
 
 export async function reconcileDeals(ctx: Ctx, deals: Deal[]): Promise<number> {
@@ -239,6 +239,12 @@ export async function reconcileDeals(ctx: Ctx, deals: Deal[]): Promise<number> {
     for (const k of FILL) if ((keep[k] == null || keep[k] === "") && dup[k] != null && dup[k] !== "") move[k] = dup[k];
     if (dup.booked_at && (!keep.booked_at || dup.booked_at < keep.booked_at)) move.booked_at = dup.booked_at;
     if (STATUS_RANK.indexOf(dup.status) > STATUS_RANK.indexOf(keep.status)) { move.status = dup.status; if (dup.status !== "negotiating") move.visible = true; }
+    // which month the work belongs to: the creator's own tracker knows best, then the payment tracker, then what was planned at booking
+    const says = (d: Deal) => (d.tracker_ref ? 3 : d.ledger_ref ? 2 : d.bookings_ref ? 1 : 0);
+    if (dup.project_month && keep.project_month && dup.project_month !== keep.project_month && says(dup) > says(keep)) {
+      move.project_month = dup.project_month;
+      if (dup.title && (!keep.title || /^[A-Z][a-z]+ 20\d\d$/.test(keep.title))) move.title = dup.title;
+    }
     const was = tell(dup);
     // each tracker row belongs to one deal: let go of the link, hand it over, then drop the duplicate
     const { error: e1 } = await ctx.sb.from("projects").update({ [col]: null }).eq("id", dup.id);
