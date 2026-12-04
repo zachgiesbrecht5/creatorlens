@@ -36,9 +36,10 @@ function flagOf(d: any, stage: Stage, today: string): DealView["flag"] {
     return due ? { tone: "ok", text: `due ${day(due)}` } : null;
   }
   if (stage === "booked" || stage === "production") {
-    if (!d.due_at) return null;
+    // booked for a month that ended six weeks ago or more, and nothing has moved since: worth asking what became of it
+    if (!d.due_at) return d.project_month && daysBetween(d.project_month, today) > 75 ? { tone: "soon", text: "still on?" } : null;
     const over = daysBetween(d.due_at, today);
-    if (over > 0) return over > 60 ? null : { tone: "late", text: `${over}d overdue` };
+    if (over > 0) return over > 60 ? { tone: "soon", text: "still on?" } : { tone: "late", text: `${over}d overdue` };
     return over >= -3 ? { tone: "soon", text: over === 0 ? "due today" : `due ${day(d.due_at)}` } : { tone: "ok", text: `due ${day(d.due_at)}` };
   }
   if (stage === "paid" && d.brand_paid_at) { const n = daysBetween(d.brand_paid_at, today); return n >= 5 ? { tone: "late", text: "payout owed" } : { tone: "ok", text: `paid ${day(d.brand_paid_at)}` }; }
@@ -78,10 +79,14 @@ export async function loadCrm(me: CrmUser): Promise<CrmData> {
   const thread = (id: string | null) => (id && me.mailbox ? `https://mail.google.com/mail/?authuser=${encodeURIComponent(me.mailbox)}#all/${id}` : null);
   const deals: DealView[] = visible.map((d) => {
     const stage = dealStage(d) as Stage; const c = creator.get(d.roster_creator_id); const short = brandCore(d.brand);
+    // A creator's own tracker often carries the deal's whole rate where their cut should be. When the cut and
+    // Rootfor's share add up to more than the brand pays, the cut is what's left after the share.
+    const rate = num(d.brand_rate), share = num(d.commission); let cut = num(d.fee);
+    if (rate != null && share != null && cut != null && share > 0 && cut + share > rate + 0.5) cut = Math.max(0, +(rate - share).toFixed(2));
     return {
       id: d.id, brand: d.brand, brandShort: short, domain: domains.get(brandKey(short)) || null, creatorId: d.roster_creator_id, creatorName: c?.name || "Creator", creatorFirst: c?.first || "Creator", avatar: c?.avatar || null,
       ownerId: d.owner_id, ownerName: d.owner_id ? person.get(d.owner_id)?.first || null : null, stage, status: d.status, title: d.title, deliverables: d.deliverables, usage: d.usage, notes: d.notes,
-      due_at: d.due_at, go_live_at: d.go_live_at, live_at: d.live_at, live_url: d.live_url, rate: num(d.brand_rate), fee: num(d.fee), commission: num(d.commission), currency: d.currency || "USD",
+      due_at: d.due_at, go_live_at: d.go_live_at, live_at: d.live_at, live_url: d.live_url, rate, fee: cut, commission: share, currency: d.currency || "USD",
       net_terms: d.net_terms, invoice_sent_at: d.invoice_sent_at, payment_due_at: d.payment_due_at, brand_paid_at: d.brand_paid_at, paid_at: d.paid_at, booked_at: d.booked_at, booked_month: d.booked_month,
       project_month: d.project_month, ledger_status: d.ledger_status, sources: [d.tracker_ref ? "Project tracker" : null, d.bookings_ref ? "Brand Deal Tracker" : null, d.ledger_ref ? "Payment tracker" : null, d.thread_id ? "Inbox" : null, d.source === "manual" ? "Added by hand" : null].filter(Boolean) as string[],
       thread_url: thread(d.thread_id), contact_email: d.contact_email, flag: flagOf(d, stage, me.today), created_at: d.created_at, last_activity_at: d.last_activity_at, lost_reason: d.lost_reason, canEdit: true,
