@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
     // the stage a merged deal lands on is the further of the two
     const rank = (s: string) => ["negotiating", "confirmed", "in_production", "delivered", "invoiced", "paid"].indexOf(s);
     if (rank(deal.status) > rank(t.status)) move.status = deal.status;
-    if (move.status && move.status !== "negotiating") move.visible = true;
+    if (deal.visible && !t.visible) move.visible = true;      // if the creator could see either one in their portal, they still can
     // 1) let go of the links, 2) hand them to the kept deal, 3) only then retire the duplicate
     if (Object.keys(freed).length) { const { error } = await sb.from("projects").update({ ...freed, snaps: leftSnaps, updated_at: now }).eq("id", deal.id); if (error) return NextResponse.json({ error: error.message }, { status: 500 }); }
     const { error } = await sb.from("projects").update({ ...move, snaps, last_activity_at: now, updated_at: now }).eq("id", t.id);
@@ -125,7 +125,9 @@ export async function POST(req: NextRequest) {
     }
     const sp = stagePatch(target, me.today);
     for (const [k, v] of Object.entries(sp)) { if ((DATES as readonly string[]).includes(k) && deal[k] && patch[k] !== null) continue; patch[k] = v; }
-    if (target !== "negotiating" && target !== "lost") { patch.visible = true; if (!deal.booked_at) patch.booked_at = now; }
+    // "visible" is the creator's own portal. A deal that only exists in the team's trackers stays out of it until their project tracker has it.
+    const agencySide = !deal.tracker_ref && ["ledger", "bookings"].includes(deal.source);
+    if (target !== "negotiating" && target !== "lost") { if (!agencySide) patch.visible = true; if (!deal.booked_at) patch.booked_at = now; }
     // picking a stage brings back a deal that was taken off the board
     if (target !== "lost" && deal.lost_reason && fields.lost_reason === undefined) patch.lost_reason = null;
     if (target === "lost") {

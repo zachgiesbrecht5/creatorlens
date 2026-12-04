@@ -1,7 +1,7 @@
 import "./globals.css";
 import Link from "next/link";
 import type { Metadata } from "next";
-import { currentProfile } from "@/lib/supabase";
+import { currentAccess } from "@/lib/supabase";
 import { Logo } from "@/components/Logo";
 import { MoreMenu } from "@/components/MoreMenu";
 import { creatorContext } from "@/lib/creator-portal";
@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const profile = await currentProfile();
+  const { profile, insider } = await currentAccess();
   const { cookies: cookieJar } = await import("next/headers");
   const previewing = !!(await cookieJar()).get("sp_preview_as")?.value;
   const isCreator = previewing || profile?.role === "creator" || (profile ? !!(await creatorContext()) : false);
@@ -45,7 +45,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 </>
               ) : profile ? (
                 <>
-                  {(profile.plan === "admin" || profile.plan === "team") && <NavLink href="/crm">Deals</NavLink>}
+                  {insider && <NavLink href="/crm">Deals</NavLink>}
                   <NavLink href="/">Print</NavLink>
                   <NavLink href="/brands">Brands</NavLink>
                   <NavLink href="/creators">My creators</NavLink>

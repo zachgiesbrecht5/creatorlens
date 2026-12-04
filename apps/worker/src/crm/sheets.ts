@@ -18,6 +18,8 @@ type SourceRow = {
   key: string; rosterId: string; facet: Facet; next: Record<string, unknown>; create: Record<string, unknown>; fill: string[]; allowCreate: boolean;
   /** extra fields to write, given the deal as it will be after the merge */
   after?: (d: Deal, state: { created: boolean; firstLink: boolean }) => Record<string, unknown>;
+  /** fields this tracker must leave alone on this deal, because another tracker owns them */
+  skip?: (d: Deal) => string[];
 };
 const LABEL: Record<Source, string> = { tracker: "the project tracker", bookings: "the Brand Deal Tracker", ledger: "the Invoice + Payment Tracker" };
 
@@ -37,6 +39,7 @@ async function syncSource(ctx: Ctx, deals: Deal[], source: Source, refCol: RefCo
   const write = async (d: Deal, row: SourceRow, firstLink: boolean) => {
     const prev = (d.snaps?.[source] as Record<string, unknown> | undefined) || null;
     const patch = mergeFromSource(prev, row.next, d as unknown as Record<string, unknown>, row.fill);
+    for (const k of row.skip?.(d) || []) delete patch[k];
     const extra = row.after?.({ ...d, ...patch } as Deal, { created: false, firstLink }) || {};
     const snapChanged = JSON.stringify(prev) !== JSON.stringify(row.next);
     const all: Record<string, unknown> = { ...patch, ...extra };
@@ -104,9 +107,11 @@ async function syncTrackers(ctx: Ctx, deals: Deal[], token: string) {
     const rows: SourceRow[] = parsed.map((t) => {
       const next = { brand: t.brand, title: t.title, deliverables: t.deliverables, status: t.status, due_at: t.due_at, go_live_at: t.go_live_at, fee: t.fee, brand_rate: t.brand_rate, notes: t.notes, project_month: t.projectMonth };
       return {
-        key: t.key, rosterId: r.id, facet: { brand: t.brand, month: t.projectMonth, amount: t.brand_rate }, next, fill: ["brand", "project_month", "fee", "brand_rate"], allowCreate: true,
+        key: t.key, rosterId: r.id, facet: { brand: t.brand, month: t.projectMonth, amount: t.brand_rate }, next, fill: ["brand", "project_month", "brand_rate"], allowCreate: true,
         create: { ...next, visible: true, commission: t.brand_rate != null && t.fee != null && t.brand_rate >= t.fee ? +(t.brand_rate - t.fee).toFixed(2) : null },
         after: (d, s) => ({
+          // once it's in the creator's own tracker it belongs in their portal too
+          ...(s.firstLink && !s.created && !d.visible && !["negotiating", "lost", "cancelled"].includes(d.status) ? { visible: true } : {}),
           ...(d.status === "paid" && !d.paid_at ? { paid_at: s.created ? d.due_at || ctx.today : ctx.today } : {}),
           ...(d.status === "invoiced" && !d.invoice_sent_at ? { invoice_sent_at: s.created ? d.due_at || ctx.today : ctx.today } : {}),
         }),
@@ -140,7 +145,8 @@ async function syncBookings(ctx: Ctx, deals: Deal[], token: string, unmatched: S
     const next = { brand_rate: b.rate, currency: b.currency, booked_month: b.bookedMonth, commission, project_month: b.projectMonth };
     rows.push({
       key: b.key, rosterId: who.id, facet: { brand: b.brand, month: b.projectMonth, amount: b.rate, booked: b.bookedMonth }, next, fill: ["brand_rate", "currency", "commission", "project_month"], allowCreate: b.bookedMonth >= cutoff,
-      create: { brand: b.brand, title: b.projectMonth ? `${monthLabel(b.projectMonth, true)} ${b.projectMonth.slice(0, 4)}` : b.monthText || null, status: "confirmed", visible: true, ...next, fee: b.rate != null && commission != null ? +(b.rate - commission).toFixed(2) : null, booked_at: !initial && b.bookedMonth >= recent ? now : null },
+      // a deal that exists only in the team's own trackers stays out of the creator's portal until their project tracker has it
+      create: { brand: b.brand, title: b.projectMonth ? `${monthLabel(b.projectMonth, true)} ${b.projectMonth.slice(0, 4)}` : b.monthText || null, status: "confirmed", visible: false, ...next, fee: b.rate != null && commission != null ? +(b.rate - commission).toFixed(2) : null, booked_at: !initial && b.bookedMonth >= recent ? now : null },
       // logging a deal under a bookings banner is the team saying it's booked
       after: (d, s) => ({
         ...(s.firstLink && dealStage(d) === "negotiating" ? { status: "confirmed", visible: true } : {}),
@@ -171,10 +177,15 @@ async function syncLedger(ctx: Ctx, deals: Deal[], token: string, unmatched: Set
       const stage = ledgerStage(l.statusRaw);
       const next = { brand_rate: l.rate, currency: l.currency, net_terms: l.netTerms, payment_due_at: l.expectedPayment, brand_paid_at: l.actualPayment, ledger_status: l.statusRaw || null, commission: l.houseEarnings, fee: l.creatorEarnings, project_month: l.projectMonth };
       const commission = l.houseEarnings ?? (l.rate != null ? +(l.rate * cr).toFixed(2) : null);
+      // what the payment tracker's status means for a deal no project tracker speaks for
+      const status = stage === "paid_out" ? "paid" : stage === "paid" || stage === "invoiced" ? "invoiced" : stage === "lost" ? "cancelled" : "confirmed";
       rows.push({
         key: l.key, rosterId: who.id, facet: { brand: l.brand, month: l.projectMonth, amount: l.rate }, next, fill: ["project_month"], allowCreate: true,
-        create: { brand: l.brand, title: l.projectMonth ? `${monthLabel(l.projectMonth, true)} ${l.projectMonth.slice(0, 4)}` : l.monthText || null, status: "confirmed", visible: true, ...next, commission, fee: l.creatorEarnings ?? (l.rate != null && commission != null ? +(l.rate - commission).toFixed(2) : null) },
+        // the creator's own tracker says what their cut is; the payment tracker only fills it in when nothing else has
+        skip: (d) => (d.tracker_ref ? ["fee"] : []),
+        create: { brand: l.brand, title: l.projectMonth ? `${monthLabel(l.projectMonth, true)} ${l.projectMonth.slice(0, 4)}` : l.monthText || null, status, visible: false, ...next, commission, fee: l.creatorEarnings ?? (l.rate != null && commission != null ? +(l.rate - commission).toFixed(2) : null) },
         after: (d) => ({
+          ...(!d.tracker_ref && STATUS_RANK.indexOf(status) > STATUS_RANK.indexOf(d.status) && !["lost", "cancelled"].includes(d.status) ? { status } : {}),
           ...(stage === "paid_out" && !d.paid_at ? { paid_at: l.actualPayment || l.expectedPayment || ctx.today } : {}),
           ...(stage && stage !== "lost" && !d.invoice_sent_at && l.expectedPayment && l.netTerms ? { invoice_sent_at: addDays(l.expectedPayment, -l.netTerms) } : {}),
         }),
@@ -183,6 +194,26 @@ async function syncLedger(ctx: Ctx, deals: Deal[], token: string, unmatched: Set
   }
   const st = await syncSource(ctx, deals, "ledger", "ledger_ref", rows, { initial, allKeys: read ? allKeys : null, staleFor: (d) => years.has(Number(String(d.ledger_ref).split(":")[1])) });
   return { rows: read, ...st };
+}
+
+// ── what creators see ─────────────────────────────────────────────────────
+// The creator portal lists every deal marked visible. Deals read out of the team's own trackers (bookings,
+// payments) were visible at first, so a creator's project list grew rows their own tracker doesn't have, and
+// where the payment tracker carried a different cut it replaced the one from their tracker. This puts both
+// back, once: agency-side deals are hidden until the creator's tracker has them, and the cut is the tracker's.
+async function restorePortalView(ctx: Ctx, deals: Deal[]): Promise<void> {
+  if (Number(ctx.settings.portal_rev || 0) >= 1) return;
+  let hidden = 0, cuts = 0;
+  for (const d of deals) {
+    const patch: Record<string, unknown> = {};
+    if (!d.tracker_ref && (d.source === "ledger" || d.source === "bookings") && d.visible) patch.visible = false;
+    const mine = d.snaps?.tracker?.fee, theirs = d.snaps?.ledger?.fee;
+    if (d.tracker_ref && mine != null && theirs != null && d.fee != null && Number(theirs) === d.fee && Number(mine) !== d.fee) patch.fee = Number(mine);
+    if (!Object.keys(patch).length) continue;
+    if (await patchDeal(ctx, d, patch)) { if ("visible" in patch) hidden++; if ("fee" in patch) cuts++; }
+  }
+  await saveSettings(ctx, { portal_rev: 1 });
+  log("portal view restored", JSON.stringify({ hidden, cuts }));
 }
 
 // ── the same deal, entered twice ──────────────────────────────────────────
@@ -238,7 +269,8 @@ export async function reconcileDeals(ctx: Ctx, deals: Deal[]): Promise<number> {
     const snaps = { ...(keep.snaps || {}) }; if (dup.snaps?.[src]) snaps[src] = dup.snaps[src];
     for (const k of FILL) if ((keep[k] == null || keep[k] === "") && dup[k] != null && dup[k] !== "") move[k] = dup[k];
     if (dup.booked_at && (!keep.booked_at || dup.booked_at < keep.booked_at)) move.booked_at = dup.booked_at;
-    if (STATUS_RANK.indexOf(dup.status) > STATUS_RANK.indexOf(keep.status)) { move.status = dup.status; if (dup.status !== "negotiating") move.visible = true; }
+    if (STATUS_RANK.indexOf(dup.status) > STATUS_RANK.indexOf(keep.status)) move.status = dup.status;
+    if (dup.visible && !keep.visible) move.visible = true;      // if the creator could see either one, they still can
     // which month the work belongs to: the creator's own tracker knows best, then the payment tracker, then what was planned at booking
     const says = (d: Deal) => (d.tracker_ref ? 3 : d.ledger_ref ? 2 : d.bookings_ref ? 1 : 0);
     if (dup.project_month && keep.project_month && dup.project_month !== keep.project_month && says(dup) > says(keep)) {
@@ -270,6 +302,7 @@ export async function syncCrmSheets(ctx: Ctx, deals: Deal[]): Promise<boolean> {
   const g = await googleToken(ctx.sb, ctx.mailboxUserId);
   if (!g) { await saveSettings(ctx, { sheets_note: "Google connection missing or expired. Reconnect Gmail in Settings.", sheets_checked_at: new Date().toISOString() }); return false; }
   const unmatched = new Set<string>();
+  try { await restorePortalView(ctx, deals); } catch (e: any) { log("portal restore failed", String(e?.message || e).slice(0, 200)); }
   const trackers = await syncTrackers(ctx, deals, g.token);
   const ledger = await syncLedger(ctx, deals, g.token, unmatched);
   const bookings = await syncBookings(ctx, deals, g.token, unmatched);
