@@ -38,15 +38,20 @@ async function refreshNeeds() {
   const { spKey } = await get("spKey");
   if (!spKey) { await set({ spNeeds: null }); chrome.action.setBadgeText({ text: "" }); return null; }
   const r = await call("GET", { path: "needs" });
-  if (!r.ok || !r.team) { if (r.ok || r.status === 404) await set({ spNeeds: null }); chrome.action.setBadgeText({ text: "" }); return r; }
-  await set({ spNeeds: { at: Date.now(), count: r.count || 0, items: r.items || [], more: r.more || 0 } });
-  chrome.action.setBadgeBackgroundColor({ color: r.urgent ? "#c8362e" : "#2f5bff" });
-  chrome.action.setBadgeText({ text: r.count ? String(Math.min(99, r.count)) : "" });
+  if (r.ok && r.team) {
+    await set({ spNeeds: { at: Date.now(), count: r.count || 0, items: r.items || [], more: r.more || 0 } });
+    chrome.action.setBadgeBackgroundColor({ color: r.urgent ? "#c8362e" : "#2f5bff" });
+    chrome.action.setBadgeText({ text: r.count ? String(Math.min(99, r.count)) : "" });
+    return r;
+  }
+  // not on the team, or the key stopped working: clear it. A network blip or a server hiccup leaves the last count showing.
+  if (r.ok || [401, 403, 404].includes(r.status)) { await set({ spNeeds: null }); chrome.action.setBadgeText({ text: "" }); }
   return r;
 }
-const armNeeds = () => chrome.alarms.create(NEEDS_ALARM, { periodInMinutes: 10, delayInMinutes: 0.2 });
+const armNeeds = () => chrome.alarms.create(NEEDS_ALARM, { periodInMinutes: 10, delayInMinutes: 0.5 });
 chrome.runtime.onInstalled.addListener(armNeeds);
 chrome.runtime.onStartup.addListener(armNeeds);
+chrome.alarms.get(NEEDS_ALARM, (a) => { if (!a) armNeeds(); });   // every time the worker wakes: make sure the timer still exists
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === NEEDS_ALARM) refreshNeeds(); });
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -72,6 +77,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       await set({ spKey: key });
       const r = await ping();
       if (!r.ok) { if (old) await set({ spKey: old }); else await chrome.storage.local.remove("spKey"); return { ok: false, error: r.error }; }
+      refreshNeeds();
       return { ok: true, email: r.email };
     }
     if (msg?.type === "disconnect") { await chrome.storage.local.remove(["spKey", "spEmail", "spFeed", "spIg", "spScout", "spScoutFeed", "spScoutAt", "spNeeds"]); chrome.action.setBadgeText({ text: "" }); return { ok: true }; }
