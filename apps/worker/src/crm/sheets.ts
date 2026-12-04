@@ -202,17 +202,21 @@ async function syncLedger(ctx: Ctx, deals: Deal[], token: string, unmatched: Set
 // where the payment tracker carried a different cut it replaced the one from their tracker. This puts both
 // back, once: agency-side deals are hidden until the creator's tracker has them, and the cut is the tracker's.
 async function restorePortalView(ctx: Ctx, deals: Deal[]): Promise<void> {
-  if (Number(ctx.settings.portal_rev || 0) >= 1) return;
+  if (Number(ctx.settings.portal_rev || 0) >= 2) return;
+  // a cut someone typed into the app is theirs; only values the trackers put there are put back
+  const { data: edits, error } = await ctx.sb.from("crm_events").select("project_id").eq("org_id", ctx.orgId).eq("source", "manual").limit(5000);
+  if (error) { log("portal restore skipped", error.message); return; }
+  const byHand = new Set((edits || []).map((e) => e.project_id));
   let hidden = 0, cuts = 0;
   for (const d of deals) {
     const patch: Record<string, unknown> = {};
     if (!d.tracker_ref && (d.source === "ledger" || d.source === "bookings") && d.visible) patch.visible = false;
-    const mine = d.snaps?.tracker?.fee, theirs = d.snaps?.ledger?.fee;
-    if (d.tracker_ref && mine != null && theirs != null && d.fee != null && Number(theirs) === d.fee && Number(mine) !== d.fee) patch.fee = Number(mine);
+    const snap = d.snaps?.tracker;
+    if (d.tracker_ref && snap && !byHand.has(d.id)) { const theirs = snap.fee == null || snap.fee === "" ? null : Number(snap.fee); if (theirs !== d.fee) patch.fee = theirs; }
     if (!Object.keys(patch).length) continue;
     if (await patchDeal(ctx, d, patch)) { if ("visible" in patch) hidden++; if ("fee" in patch) cuts++; }
   }
-  await saveSettings(ctx, { portal_rev: 1 });
+  await saveSettings(ctx, { portal_rev: 2 });
   log("portal view restored", JSON.stringify({ hidden, cuts }));
 }
 
@@ -268,6 +272,8 @@ export async function reconcileDeals(ctx: Ctx, deals: Deal[]): Promise<number> {
     const move: Record<string, unknown> = { [col]: dup[col] };
     const snaps = { ...(keep.snaps || {}) }; if (dup.snaps?.[src]) snaps[src] = dup.snaps[src];
     for (const k of FILL) if ((keep[k] == null || keep[k] === "") && dup[k] != null && dup[k] !== "") move[k] = dup[k];
+    // the creator's cut is whatever their own project tracker says, blank included: it's the number they see in their portal
+    if (src === "tracker") move.fee = dup.fee; else if (keep.tracker_ref) delete move.fee;
     if (dup.booked_at && (!keep.booked_at || dup.booked_at < keep.booked_at)) move.booked_at = dup.booked_at;
     if (STATUS_RANK.indexOf(dup.status) > STATUS_RANK.indexOf(keep.status)) move.status = dup.status;
     if (dup.visible && !keep.visible) move.visible = true;      // if the creator could see either one, they still can

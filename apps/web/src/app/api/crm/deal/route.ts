@@ -78,6 +78,8 @@ export async function POST(req: NextRequest) {
     // each tracker row can belong to one deal: the kept deal takes the links it doesn't have yet
     for (const [col, src] of [["tracker_ref", "tracker"], ["bookings_ref", "bookings"], ["ledger_ref", "ledger"]] as const) if (deal[col] && !t[col]) { move[col] = deal[col]; freed[col] = null; if (deal.snaps?.[src]) snaps[src] = deal.snaps[src]; delete leftSnaps[src]; }
     for (const k of ["deliverables", "usage", "notes", "due_at", "go_live_at", "live_at", "live_url", "brand_rate", "fee", "commission", "net_terms", "invoice_sent_at", "payment_due_at", "brand_paid_at", "paid_at", "booked_month", "project_month", "ledger_status", "thread_id", "contact_email", "contact_name", "title"]) if ((t[k] == null || t[k] === "") && deal[k] != null && deal[k] !== "") move[k] = deal[k];
+    // the creator's cut is whatever their own project tracker says (it's what they see in their portal)
+    if (move.tracker_ref) move.fee = deal.fee; else if (t.tracker_ref) delete move.fee;
     if (deal.booked_at && (!t.booked_at || deal.booked_at < t.booked_at)) move.booked_at = deal.booked_at;
     // the stage a merged deal lands on is the further of the two
     const rank = (s: string) => ["negotiating", "confirmed", "in_production", "delivered", "invoiced", "paid"].indexOf(s);

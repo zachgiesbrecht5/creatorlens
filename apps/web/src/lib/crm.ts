@@ -83,6 +83,7 @@ export async function loadCrm(me: CrmUser): Promise<CrmData> {
     // Rootfor's share add up to more than the brand pays, the cut is what's left after the share.
     const rate = num(d.brand_rate), share = num(d.commission); let cut = num(d.fee);
     if (rate != null && share != null && cut != null && share > 0 && cut + share > rate + 0.5) cut = Math.max(0, +(rate - share).toFixed(2));
+    if (cut == null && rate != null && share != null) cut = Math.max(0, +(rate - share).toFixed(2));      // the tracker left it blank: what's left after Rootfor's share
     return {
       id: d.id, brand: d.brand, brandShort: short, domain: domains.get(brandKey(short)) || null, creatorId: d.roster_creator_id, creatorName: c?.name || "Creator", creatorFirst: c?.first || "Creator", avatar: c?.avatar || null,
       ownerId: d.owner_id, ownerName: d.owner_id ? person.get(d.owner_id)?.first || null : null, stage, status: d.status, title: d.title, deliverables: d.deliverables, usage: d.usage, notes: d.notes,
