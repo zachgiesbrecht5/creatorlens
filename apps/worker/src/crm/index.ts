@@ -42,12 +42,13 @@ export async function runCrm(sb: SupabaseClient): Promise<void> {
     if (due.mail) {
       last.mail = now;
       try { await tidyThreads(ctx, deals); } catch (e: any) { log("thread tidy failed", String(e?.message || e).slice(0, 200)); }
-      // signed contracts are what book a deal; while it is catching up on older mail it takes a few windows per pass
-      try { for (let i = 0; i < 3; i++) { const before = Number(ctx.settings.contracts_cursor || 0); changed = (await readContracts(ctx, deals)) > 0 || changed; if (Number(ctx.settings.contracts_cursor || 0) >= Date.now() - 2 * 864e5 || Number(ctx.settings.contracts_cursor || 0) === before) break; } }
-      catch (e: any) { log("contracts failed", String(e?.message || e).slice(0, 200)); }
       // a backlog (first run, or after downtime) is worked through a few windows at a time
       try { for (let i = 0; i < 6; i++) { const before = Number(ctx.settings.mail_cursor || 0); const n = await readMailbox(ctx, deals); changed = changed || n > 0; if (!n && Number(ctx.settings.mail_cursor || 0) === before) break; if (Date.now() - now > 8 * 60e3) break; } }
       catch (e: any) { log("mail failed", String(e?.message || e).slice(0, 200)); }
+      // signed contracts are what book a deal. It runs after the main read (which files each thread under its creator),
+      // and while it is catching up on older mail it takes a few windows per pass so Gmail's per-minute quota holds
+      try { for (let i = 0; i < 3 && Date.now() - now < 6 * 60e3; i++) { const before = Number(ctx.settings.contracts_cursor || 0); changed = (await readContracts(ctx, deals)) > 0 || changed; if (Number(ctx.settings.contracts_cursor || 0) >= Date.now() - 2 * 864e5 || Number(ctx.settings.contracts_cursor || 0) === before) break; } }
+      catch (e: any) { log("contracts failed", String(e?.message || e).slice(0, 200)); }
     }
     if (due.live) { last.live = now; try { changed = (await detectLive(ctx, deals)) > 0 || changed; } catch (e: any) { log("live failed", String(e?.message || e).slice(0, 200)); } }
     if (due.nudges || changed) { last.nudges = now; try { await syncNudges(ctx, deals); } catch (e: any) { log("nudges failed", String(e?.message || e).slice(0, 200)); } }

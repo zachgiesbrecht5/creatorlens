@@ -110,7 +110,7 @@ function Slip({ d, i, c, on, showOwner, onOpen }: { d: DealView; i: number; c: n
 /** Something the inbox reader found and won't decide alone: one tap to add or match it, one to wave it off. */
 function Draft({ e, creators, deals, onDone }: { e: PendingView; creators: CreatorLite[]; deals: DealView[]; onDone: (id: string) => void }) {
   const isMoney = e.kind === "payment_in" || e.kind === "payout";
-  const [creatorId, setCreatorId] = useState(e.creatorId || ""); const [brand, setBrand] = useState(e.brand || ""); const [dealId, setDealId] = useState(e.candidates.length === 1 && isMoney ? e.candidates[0].id : "");
+  const [creatorId, setCreatorId] = useState(e.creatorId || ""); const [brand, setBrand] = useState(e.brand || ""); const [dealId, setDealId] = useState(e.candidates.length === 1 && (isMoney || e.kind === "signed") ? e.candidates[0].id : "");
   const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   // every deal it could be, likeliest first. Deals the trackers already show as paid are offered too: the money
   // often lands after the payment tracker was updated, and then this is just the proof.
@@ -120,9 +120,14 @@ function Draft({ e, creators, deals, onDone }: { e: PendingView; creators: Creat
     const taken = new Set<string>(); const out: { label: string; items: { id: string; label: string }[] }[] = [];
     const add = (name: string, list: DealView[], cap = 200) => { const items = list.filter((d) => !taken.has(d.id)).slice(0, cap); items.forEach((d) => taken.add(d.id)); if (items.length) out.push({ label: name, items: items.map((d) => ({ id: d.id, label: label(d) })) }); };
     const real = deals.filter((d) => d.stage !== "lost").sort((a, b) => a.brandShort.localeCompare(b.brandShort) || String(b.project_month || "").localeCompare(String(a.project_month || "")));
-    if (!isMoney) { add("Their deals", real.filter((d) => creatorId && d.creatorId === creatorId && d.stage !== "paid_out")); return out; }
-    const pool = e.kind === "payout" ? real.filter((d) => d.stage !== "negotiating" && (!e.creatorId || d.creatorId === e.creatorId)) : real.filter((d) => d.stage !== "negotiating");
     const guesses = new Set(e.candidates.map((c) => c.id));
+    if (!isMoney) {
+      const theirs = real.filter((d) => creatorId && d.creatorId === creatorId && d.stage !== "paid_out");
+      add("Best guesses", theirs.filter((d) => guesses.has(d.id)));
+      add(out.length ? "Their other deals" : "Their deals", theirs);
+      return out;
+    }
+    const pool = e.kind === "payout" ? real.filter((d) => d.stage !== "negotiating" && (!e.creatorId || d.creatorId === e.creatorId)) : real.filter((d) => d.stage !== "negotiating");
     add("Best guesses", pool.filter((d) => guesses.has(d.id)));
     add("Same amount", pool.filter((d) => near(e.kind === "payout" ? d.fee : d.rate)));
     add(e.kind === "payout" ? "Not paid out yet" : "Waiting on payment", pool.filter((d) => (e.kind === "payout" ? d.stage !== "paid_out" : ["invoiced", "live", "production", "booked"].includes(d.stage))));

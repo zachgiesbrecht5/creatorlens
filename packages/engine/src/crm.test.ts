@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   dealStage, offBooks, ledgerStage, brandCore, brandSimilarity, parseMoney, parseNetTerms, parseSheetDate, monthsIn, monthNear, matchCreator,
-  parseBookings, parseLedger, facetScore, brandLoose, linkRows, esignSignal, isEsignSender, isDealPaperwork, isContractFile, contractSigned, brandInText, dealForContract, mergeFromSource, unquote, parseOffer, acceptanceSignal, parseWise, parseIcs,
+  parseBookings, parseLedger, facetScore, brandLoose, linkRows, esignSignal, isEsignSender, isDealPaperwork, isContractFile, contractSigned, brandInText, dealForContract, contractCandidates, mergeFromSource, unquote, parseOffer, acceptanceSignal, parseWise, parseIcs,
   occurrences, weekStart, eventEffect, dealForEvent, parseProjectTracker, localDate, findCreators, subjectBrand, cleanSubject, isOfferSubject, computeNudges, parseInviteSubject, monthStart,
   type RosterLite, type NudgeDeal,
 } from "./crm";
@@ -559,6 +559,10 @@ describe("a deal is booked when its contract is signed", () => {
     expect(brandInText("Quo", "thelawyerangela 2.0 - Quo Paid Usage Licensing Agreement")).toBe(1);
     expect(brandInText("Quo", "Request for a quote on usage")).toBe(0);
     expect(brandInText("Uniqlo", "Puma Paid Campaign Contract")).toBe(0);
+    // the contract names the house, the tracker names the line
+    expect(brandInText("Puma Sportstyle", "[Rootfor Group - yoojinslife] Puma Paid Campaign Contract - Socially Powerful - Puma_Speedcat_Paid Campaign_V2")).toBe(0.7);
+    expect(brandInText("Fresh Step", "Fresh Prep Meal Kit Agreement")).toBe(0);
+    expect(brandInText("Urban Outfitters", "Urban Decay Influencer Agreement")).toBe(0);
     const deals = [
       { id: "sep", brand: "Kroger", status: "invoiced", project_month: "2026-09-01", booked_at: null },
       { id: "nov", brand: "Kroger", status: "confirmed", project_month: "2026-11-01", booked_at: null },
@@ -586,10 +590,35 @@ describe("a deal is booked when its contract is signed", () => {
     expect(dealForContract("UNIQLO Influencer Contract - AINSLEY WINTER OUTDOOR", "2026-12-04T19:43:33Z", [old], now)).toBeNull();
     // signed today: a deal the trackers show as long finished isn't it, even without dates to prove it
     expect(dealForContract("UNIQLO Influencer Contract", "2026-12-04T19:43:33Z", [{ id: "done", brand: "Uniqlo", status: "paid", project_month: "2026-12-01", booked_at: null }], now)).toBeNull();
+    // the signed contract went back with the invoice in the same email: invoiced, but only just
+    expect(dealForContract("Yesim_Travel_Cast_Guest_Agreement_Trey_Drechsel (1).docx (1).pdf", "2026-12-03T15:27:30Z", [{ id: "pod", brand: "Yesim", status: "invoiced", project_month: "2026-12-01", booked_at: null, invoice_sent_at: "2026-12-04" }], now)?.id).toBe("pod");
     // read back out of an old thread months later, the same deal is fair game: it wasn't finished when it was signed
     expect(dealForContract("UNIQLO Influencer Contract", "2026-08-20T19:43:33Z", [{ id: "done", brand: "Uniqlo", status: "paid", project_month: "2026-09-01", booked_at: null, paid_at: "2026-10-30" }], now)?.id).toBe("done");
     // a contract signed two months after a deal's month belongs to some other deal
     expect(dealForContract("UNIQLO Influencer Contract", "2026-12-04T19:43:33Z", [{ id: "oct", brand: "Uniqlo", status: "in_production", project_month: "2026-10-01", booked_at: null }], now)).toBeNull();
+    // and so does one signed more than three months ahead of it
+    expect(dealForContract("Yesim Marketing Service Agreement", "2026-08-21T15:34:36Z", [{ id: "jul", brand: "Yesim", status: "paid", project_month: "2026-07-01", booked_at: null }, { id: "dec", brand: "Yesim", status: "invoiced", project_month: "2026-12-01", booked_at: null }], now)?.id).toBe("jul");
+  });
+  it("doesn't guess between two deals a contract could equally be for", () => {
+    const now = "2026-12-04T20:00:00Z";
+    const oct = { id: "oct", brand: "Kroger (Online Deal Days)", status: "invoiced", project_month: "2026-10-01", booked_at: null as string | null };
+    const nov = { id: "nov", brand: "Kroger", status: "in_production", project_month: "2026-11-01", booked_at: null as string | null };
+    const c = contractCandidates("Jimmy Johnson_Kroger Influencer Contract", "2026-10-22T18:52:00Z", [oct, nov], now);
+    expect(c.pick).toBeNull();
+    expect(c.open.map((d) => d.id)).toEqual(["oct", "nov"]);
+    // the contract spells out one deal's name in full
+    const altra = [{ id: "diplo", brand: "Altra 50% Diplo", status: "paid", project_month: "2026-10-01", booked_at: null }, { id: "superage", brand: "Altra SuperAge", status: "invoiced", project_month: "2026-11-01", booked_at: null }];
+    expect(dealForContract("CCA-2026-044 Altra SuperAge x mariianarangel", "2026-10-21T16:32:00Z", altra, now)?.id).toBe("superage");
+    expect(dealForContract("Altra Influencer Agreement x mariianarangel", "2026-10-21T16:32:00Z", altra, now)).toBeNull();
+    // two months apart is far enough to tell them apart
+    expect(dealForContract("Kroger Influencer Contract", "2026-09-02T15:00:00Z", [{ ...oct, project_month: "2026-09-01" }, nov], now)?.id).toBe("oct");
+    // once a person has said which deal it was, the countersigned copy five days later is that same contract
+    const placed = { ...nov, booked_at: "2026-10-22T18:52:00Z" };
+    const again = contractCandidates("Jimmy Johnson_Kroger Influencer Contract", "2026-10-27T21:04:00Z", [oct, placed], now);
+    expect(again.same?.id).toBe("nov");
+    expect(again.pick?.id).toBe("nov");
+    // a month on, a new contract with that brand is a new signing, and nothing dated can claim it
+    expect(contractCandidates("Kroger Influencer Contract", "2026-11-24T21:04:00Z", [placed], now)).toMatchObject({ same: null, open: [], pick: null });
   });
   it("a yes keeps the deal in negotiating; the signed contract books it, dated that day", () => {
     const o = { commissionRate: 0.2, at: "2026-12-03T22:34:00Z" };

@@ -840,40 +840,68 @@ export function contractSigned(msgs: ContractMsg[]): { at: string; file: string;
   }
   return null;
 }
-/** 0..1 that a brand is named somewhere in a subject, document title or file name. Tolerates one slip in longer names ("WterWipes"). */
-export function brandInText(brand: unknown, text: unknown): number {
-  const k = crmKey(brandCore(brand)), t = crmKey(text);
-  if (k.length < 3 || !t) return 0;
-  // a short name ("Quo", "UGG") has to stand as its own word, or it turns up inside other words
-  if (k.length <= 4) return stripAccents(String(text ?? "")).toLowerCase().split(/[^a-z0-9]+/).includes(k) ? 1 : 0;
-  if (t.includes(k)) return 1;
-  if (k.length >= 6) for (const len of [k.length - 1, k.length, k.length + 1]) for (let i = 0; i + len <= t.length; i++) if (t[i] === k[0] && editDistance(t.slice(i, i + len), k) <= 1) return 0.8;
-  const first = crmKey(String(brandCore(brand)).split(/\s+/)[0]);
-  return first.length >= 5 && first !== k && t.includes(first) ? 0.7 : 0;
-}
+const COMMON_FIRST = new Set(["the", "new", "pure", "good", "love", "club", "miss", "cafe", "shop", "team", "home", "best", "real", "true", "just", "only", "open", "free", "life", "live", "cash", "blue", "black", "white", "green", "little", "simple", "super", "studio", "house", "royal", "happy", "first", "great", "fresh", "urban", "american", "national", "united", "global"]);
 /**
- * Which of a creator's deals a signed contract is for. The brand has to be named in the contract, and the deal has to
- * be one this signing could belong to: not posted, invoiced or paid before the contract was signed, not already
- * carrying a different contract's date, and for a month near the signing. Of several, the closest month on or after
- * the signing wins. Returns null when nothing fits; a person places those.
+ * How well a brand is named somewhere in a subject, document title or file name (`fit`, 0..1), and how many letters of
+ * the text spell it (`len`). Tolerates one slip in longer names ("WterWipes").
  */
-export function dealForContract<T extends DealLike & { id: string; brand: string; booked_at?: string | null; project_month?: string | null; created_at?: string | null }>(text: string, signedAt: string, deals: T[], now: string = new Date().toISOString()): T | null {
-  const at = monthIndex(signedAt.slice(0, 7) + "-01"); const day = signedAt.slice(0, 10);
-  const fresh = daysBetween(day, now.slice(0, 10)) <= 21;      // signed just now: only a deal that's still open can be the one
+function brandMatch(brand: unknown, text: unknown): { fit: number; len: number } {
+  const none = { fit: 0, len: 0 };
+  const k = crmKey(brandCore(brand)), t = crmKey(text);
+  if (k.length < 3 || !t) return none;
+  const words = () => stripAccents(String(text ?? "")).toLowerCase().split(/[^a-z0-9]+/);
+  // a short name ("Quo", "UGG") has to stand as its own word, or it turns up inside other words
+  if (k.length <= 4) return words().includes(k) ? { fit: 1, len: k.length } : none;
+  if (t.includes(k)) return { fit: 1, len: k.length };
+  if (k.length >= 6) for (const len of [k.length - 1, k.length, k.length + 1]) for (let i = 0; i + len <= t.length; i++) if (t[i] === k[0] && editDistance(t.slice(i, i + len), k) <= 1) return { fit: 0.8, len: k.length - 1 };
+  // the contract may name the house and not the line: "Puma Speedcat" for the deal filed as "Puma Sportstyle"
+  const first = crmKey(String(brandCore(brand)).split(/\s+/)[0]);
+  if (first === k || first.length < 4 || COMMON_FIRST.has(first)) return none;
+  return (first.length >= 5 ? t.includes(first) : words().includes(first)) ? { fit: 0.7, len: first.length } : none;
+}
+/** 0..1 that a brand is named somewhere in a subject, document title or file name. */
+export const brandInText = (brand: unknown, text: unknown): number => brandMatch(brand, text).fit;
+/**
+ * Which of a creator's deals a signed contract could be for. The brand has to be named in the contract, and the deal
+ * has to be one this signing could belong to: not posted, invoiced or paid before the contract was signed, and for
+ * a month near the signing (the month before it, to three months out).
+ *   same  a deal this same contract already dated: the e-signature and the PDF of one signing, or the countersigned
+ *         copy arriving a few days later. Nothing new happened.
+ *   open  the undated deals that fit, closest month first.
+ *   pick  the one deal it is, when that's clear: `same`, or the only fit, or the fit the contract names more fully
+ *         than the rest, or one two months closer than the next. Otherwise null, and a person says which.
+ */
+export function contractCandidates<T extends DealLike & { id: string; brand: string; booked_at?: string | null; project_month?: string | null; created_at?: string | null }>(text: string, signedAt: string, deals: T[], now: string = new Date().toISOString()): { same: T | null; open: T[]; pick: T | null } {
+  const at = monthIndex(signedAt.slice(0, 7) + "-01"); const day = signedAt.slice(0, 10); const t = new Date(signedAt).getTime();
+  const fresh = daysBetween(day, now.slice(0, 10)) <= 21;
   const before = addDays(day, -14);
-  const c = deals.filter((d) => !offBooks(d)).map((d) => {
-    const fit = brandInText(d.brand, text); if (fit < 0.7) return null;
-    if ([d.live_at, d.invoice_sent_at, d.brand_paid_at, d.paid_at].some((x) => !!x && String(x).slice(0, 10) < before)) return null;
-    if (fresh && !["negotiating", "booked", "production", "live"].includes(dealStage(d))) return null;
-    // a deal dated by another signing is that contract's deal; the same signing seen twice (the e-signature, then the PDF) is fine
-    if (d.booked_at && Math.abs(new Date(d.booked_at).getTime() - new Date(signedAt).getTime()) > 36 * 3600e3) return null;
+  let same: { d: T; off: number } | null = null; const open: { d: T; fit: number; cost: number; named: number }[] = [];
+  for (const d of deals) {
+    if (offBooks(d)) continue;
+    const { fit, len: named } = brandMatch(d.brand, text); if (fit < 0.7) continue;
+    if (d.booked_at) {
+      const since = t - new Date(d.booked_at).getTime();
+      if (since >= -36 * 3600e3 && since <= 21 * 864e5 && (!same || Math.abs(since) < same.off)) same = { d, off: Math.abs(since) };
+      continue;                                                  // dated by some other signing: that contract's deal, not this one's
+    }
+    const marks = [d.live_at, d.invoice_sent_at, d.brand_paid_at, d.paid_at].filter(Boolean).map((x) => String(x).slice(0, 10));
+    if (marks.some((x) => x < before)) continue;
+    // signed just now: a deal the trackers show as finished, with no date putting that near the signing, isn't the one
+    // (an invoice sent along with the signed contract is near enough)
+    if (fresh && !marks.length && !["negotiating", "booked", "production", "live"].includes(dealStage(d))) continue;
     const m = d.project_month ? monthIndex(d.project_month) : d.created_at ? monthIndex(d.created_at.slice(0, 7) + "-01") : at;
     const gap = m - at;
-    if (gap < -1 || gap > 8) return null;                       // signed long after, or long before, some other deal with this brand
-    return { d, fit, gap: gap < 0 ? 10 - gap : gap };
-  }).filter(Boolean) as { d: T; fit: number; gap: number }[];
-  c.sort((a, b) => b.fit - a.fit || a.gap - b.gap);
-  return c[0]?.d || null;
+    if (gap < -1 || gap > 3) continue;
+    // `named` is how much of the deal's name the contract spells out: "Altra SuperAge" says more than "Altra"
+    open.push({ d, fit, cost: gap < 0 ? 1.5 : gap, named });
+  }
+  open.sort((a, b) => b.named - a.named || a.cost - b.cost || b.fit - a.fit);
+  const clear = open.length === 1 || (open.length > 1 && (open[0].named - open[1].named >= 4 || (open[0].named === open[1].named && open[1].cost - open[0].cost >= 2)));
+  return { same: same?.d || null, open: open.map((x) => x.d), pick: same ? same.d : clear ? open[0].d : null };
+}
+/** The one deal a signed contract is for, or null when nothing fits or more than one does. */
+export function dealForContract<T extends DealLike & { id: string; brand: string; booked_at?: string | null; project_month?: string | null; created_at?: string | null }>(text: string, signedAt: string, deals: T[], now?: string): T | null {
+  return contractCandidates(text, signedAt, deals, now).pick;
 }
 
 // ── formatting shared by the app and the pushes ───────────────────────────

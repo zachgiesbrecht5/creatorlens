@@ -5,7 +5,7 @@
 // Each signed contract is matched to the creator's deal with that brand and stamps booked_at with the signing time.
 // Ones it can't place wait on the board for a person. It keeps its own place in the mailbox, separate from the
 // main reader, and looking at a thread twice changes nothing.
-import { esignSignal, isEsignSender, isDealPaperwork, contractSigned, dealForContract, brandInText, findCreators, subjectBrand, cleanSubject, normEmail, emailsIn, crmKey, offBooks, type ContractMsg } from "@creatorlens/engine";
+import { esignSignal, isEsignSender, isDealPaperwork, contractSigned, contractCandidates, findCreators, subjectBrand, cleanSubject, normEmail, emailsIn, crmKey, offBooks, dealStage, localDate, stripAccents, type ContractMsg } from "@creatorlens/engine";
 import { googleToken, gmailList, gmailThread, header, GmailError } from "./google";
 import { type Ctx, type Deal, applyEvent, logEvent, patchDeal, saveSettings, log } from "./store";
 
@@ -52,72 +52,125 @@ function readThread(ctx: Ctx, t: any): Signal[] {
   return out;
 }
 
-/** The creator a signed document is for: named in it the usual ways, or failing that by a first name that only one creator has. */
-function creatorOf(ctx: Ctx, s: Signal): string | null {
-  const team = ctx.team.map((t) => first(t.name || t.email));
-  const byWord = (text: string) => {
-    const low = text.toLowerCase(); const words = new Set(low.split(/[^a-z0-9.]+/).filter(Boolean));
-    return ctx.roster.filter((r) => {
+/**
+ * The creator a signed document is for. Evidence, strongest first: their handle or full name in the document's own
+ * name, their first name or surname there, the same in the thread's subject, their address on the email. When two
+ * creators share the name ("Jimmy"), it's the one who has a deal with the brand. When nobody is named at all, it's
+ * the creator if only one of them has a deal this contract could be for.
+ */
+export function creatorOf(ctx: Ctx, s: Signal, text: string, deals: Deal[]): string | null {
+  const teamNames = ctx.team.map((t) => first(t.name || t.email)); const teamKeys = new Set(teamNames.map((n) => crmKey(n)));
+  const weight = new Map<string, number>();
+  const bump = (id: string, w: number) => weight.set(id, Math.max(weight.get(id) || 0, w));
+  const words = (t: string) => stripAccents(t).toLowerCase().split(/[^a-z0-9.]+/).map((w) => w.replace(/^\.+|\.+$/g, "")).filter(Boolean);
+  const surnames = new Map<string, string[]>();
+  for (const r of ctx.roster) for (const tok of words(r.name).slice(1)) if (tok.length >= 5) surnames.set(tok, [...(surnames.get(tok) || []), r.id]);
+  // a creator's single-word names, minus any that is also a teammate's first name (a contract often names who signed it)
+  const single = (r: Ctx["roster"][number]) => [first(r.name), ...(r.aliases || []).filter((a) => !/\s/.test(a.trim()))].map((n) => stripAccents(n).toLowerCase()).filter((n) => n.length >= 4 && !teamKeys.has(crmKey(n)));
+  const byWord = (t: string, w: number) => {
+    const low = stripAccents(t).toLowerCase(); const set = new Set(words(t));
+    // a name the sender's system cut short: "… dba Rootfor Group OBO Ainsle..."
+    const cut = /(\.{3}|…)\s*$/.test(t.trim()) ? words(t.trim().replace(/(\.{3}|…)\s*$/, "")).pop() || "" : "";
+    for (const r of ctx.roster) {
       const h = String(r.handle || "").replace(/^@/, "").toLowerCase();
-      return (h.length >= 5 && low.includes(h)) || [first(r.name), ...(r.aliases || []).filter((a) => !/\s/.test(a.trim()))].some((n) => n.length >= 4 && words.has(n.toLowerCase()));
-    });
+      if (h.length >= 5 && low.includes(h)) bump(r.id, w + 1);
+      const names = single(r);
+      if (names.some((n) => set.has(n))) bump(r.id, w);
+      else if (cut.length >= 5 && names.some((n) => n.length > cut.length && n.startsWith(cut))) bump(r.id, w - 1);
+    }
+    for (const [tok, ids] of surnames) if (ids.length === 1 && set.has(tok)) bump(ids[0], w);
   };
-  // the document's own name says whose it is more reliably than a thread that may be about two creators
-  const inDoc = byWord(s.doc);
-  if (inDoc.length === 1) return inDoc[0].id;
-  const hit = findCreators({ subject: s.text, body: "", addresses: s.addresses }, ctx.roster, team)[0];
-  if (hit) return hit.id;
-  const named = byWord(s.text);
-  return named.length === 1 ? named[0].id : null;
+  for (const h of findCreators({ subject: s.doc, body: "", addresses: [] }, ctx.roster, teamNames)) bump(h.id, 6);
+  byWord(s.doc, 4);
+  for (const h of findCreators({ subject: s.text, body: "", addresses: s.addresses }, ctx.roster, teamNames)) bump(h.id, h.strength === "address" ? 3 : 5);
+  byWord(s.text, 2);
+  const fits = (id: string) => { const c = contractCandidates(text, s.at, deals.filter((d) => d.roster_creator_id === id)); return !!c.same || c.open.length > 0; };
+  if (weight.size) {
+    const top = Math.max(...weight.values()); const best = [...weight].filter(([, w]) => w === top).map(([id]) => id);
+    if (best.length === 1) return best[0];
+    const withDeal = best.filter(fits);
+    return withDeal.length === 1 ? withDeal[0] : null;
+  }
+  // Nobody named. A contract that names one of the team instead is theirs to place, not ours to guess.
+  const low = stripAccents(text).toLowerCase();
+  if (ctx.team.some((t) => { const n = stripAccents(String(t.name || "")).toLowerCase().trim(); return n.includes(" ") && low.includes(n); })) return null;
+  const only = ctx.roster.map((r) => r.id).filter(fits);
+  return only.length === 1 ? only[0] : null;
 }
 
 async function place(ctx: Ctx, deals: Deal[], s: Signal, mailbox: string): Promise<"booked" | "waiting" | "known" | "skipped"> {
   const url = `https://mail.google.com/mail/?authuser=${encodeURIComponent(mailbox)}#all/${s.threadId}`;
   const { data: th } = await ctx.sb.from("crm_threads").select("roster_creator_id,project_id,brand").eq("org_id", ctx.orgId).eq("thread_id", s.threadId).maybeSingle();
-  const rosterId = creatorOf(ctx, s) || th?.roster_creator_id || null;
+  const text = `${s.text} ${th?.brand || ""}`;
+  const rosterId = creatorOf(ctx, s, text, deals) || th?.roster_creator_id || null;
   const who = rosterId ? ctx.rosterById.get(rosterId) : null;
   const mine = who ? deals.filter((d) => d.roster_creator_id === who.id && !offBooks(d)) : [];
+  const c = contractCandidates(text, s.at, mine);
+  // no brand to go on, but the thread it came back in is already filed under one of their deals
   const filed = th?.project_id ? mine.find((d) => d.id === th.project_id) : null;
-  const deal = dealForContract(`${s.text} ${th?.brand || ""}`, s.at, mine) || (filed && !filed.booked_at ? filed : null);
+  const deal = c.pick || (!c.open.length && filed ? contractCandidates(`${text} ${filed.brand}`, s.at, [filed]).pick : null);
   const what = s.how === "esign" ? "everyone has signed" : s.how === "executed" ? "the fully signed copy is in" : "the signed copy went back";
   if (deal) {
     const r = await applyEvent(ctx, deals, { kind: "signed", payload: { brand: deal.brand }, deal, rosterId: who!.id, brand: deal.brand, ownerId: null, source: "gmail", ref: s.ref, summary: `Contract signed (${what}): ${s.doc}`.slice(0, 300), url, at: s.at, create: false, threadId: s.how === "esign" ? null : s.threadId });
     return r === "applied" ? "booked" : "known";
   }
-  // signed, but for which deal? A person says, from the board.
+  // Signed, but for which deal? From the month signing dates started to count, a person says, from the board.
+  // Older paperwork is left alone: nothing on the leaderboard depends on it, and nobody should have to sort it.
+  const from = String(ctx.settings.signed_from || ctx.today.slice(0, 7)).slice(0, 7);
+  if (localDate(new Date(s.at), ctx.tz).slice(0, 7) < from) return "skipped";
   const brand = th?.brand || subjectBrand(s.text, ctx.roster) || null;
-  const ok = await logEvent(ctx, { source: "gmail", ref: s.ref, kind: "signed", status: "pending", rosterId: who?.id || null, brand, summary: `Contract signed${who ? ` for ${first(who.name)}` : ""}: ${s.doc}`.slice(0, 300), payload: { brand, doc: s.doc, signed_at: s.at, candidates: mine.filter((d) => !d.booked_at).sort((a, b) => brandInText(b.brand, s.text) - brandInText(a.brand, s.text)).slice(0, 8).map((d) => d.id) }, url, at: s.at });
+  const stillOpen = mine.filter((d) => !d.booked_at && ["negotiating", "booked", "production", "live"].includes(dealStage(d)));
+  const candidates = [...new Set([...c.open, ...stillOpen])].slice(0, 8).map((d) => d.id);
+  const ok = await logEvent(ctx, { source: "gmail", ref: s.ref, kind: "signed", status: "pending", rosterId: who?.id || null, brand, summary: `Contract signed${who ? ` for ${first(who.name)}` : ""}: ${s.doc}`.slice(0, 300), payload: { brand, doc: s.doc, signed_at: s.at, candidates }, url, at: s.at });
   return ok ? "waiting" : "known";
 }
 
 /**
- * Bookings recorded before "booked" meant "contract signed" were dated by the creator's yes, or by someone moving the
- * deal's stage by hand. Those dates are taken back off, once: the yes is kept as the yes, and a deal that was only
- * ever a yes goes back to negotiating. The contract reader then puts the real dates on.
+ * One-time repairs to booking dates, each run once and remembered in `booked_rev`.
+ *   1  Bookings recorded before "booked" meant "contract signed" were dated by the creator's yes, or by someone moving
+ *      the deal's stage by hand. Those dates come off: the yes is kept as the yes, and a deal that was only ever a yes
+ *      goes back to negotiating.
+ *   2  The first read of the mailbox picked between look-alike deals and asked a person about paperwork from months
+ *      ago. Whatever it did on its own is taken back (anything a person decided stays) and the mailbox is read again
+ *      with the stricter rules.
  */
-async function undoOldBookings(ctx: Ctx, deals: Deal[]): Promise<void> {
-  if (Number(ctx.settings.booked_rev || 0) >= 1) return;
-  const { data: evs, error } = await ctx.sb.from("crm_events").select("project_id,kind,occurred_at").eq("org_id", ctx.orgId).in("kind", ["accepted", "signed"]).eq("status", "applied").limit(5000);
+const BOOKED_REV = 2;
+async function repairBookings(ctx: Ctx, deals: Deal[]): Promise<void> {
+  const rev = Number(ctx.settings.booked_rev || 0);
+  if (rev >= BOOKED_REV) return;
+  const { data: evs, error } = await ctx.sb.from("crm_events").select("id,project_id,kind,status,source,occurred_at,decided_by").eq("org_id", ctx.orgId).in("kind", ["accepted", "signed"]).limit(5000);
   if (error) { log("booking repair skipped", error.message); return; }
-  const yes = new Map<string, string>(); const signed = new Set<string>();
-  for (const e of evs || []) { if (!e.project_id) continue; if (e.kind === "signed") signed.add(e.project_id); else if (!yes.has(e.project_id) || e.occurred_at < yes.get(e.project_id)!) yes.set(e.project_id, e.occurred_at); }
-  let cleared = 0, back = 0;
-  for (const d of deals) {
-    const patch: Record<string, unknown> = {};
-    if (yes.has(d.id) && !d.accepted_at) patch.accepted_at = yes.get(d.id);
-    if (d.booked_at && !signed.has(d.id)) patch.booked_at = null;
-    const onlyAYes = d.source === "inbox" && !d.tracker_ref && !d.bookings_ref && !d.ledger_ref && d.status === "confirmed" && yes.has(d.id) && !signed.has(d.id);
-    if (onlyAYes) { patch.status = "negotiating"; patch.visible = false; }
-    if (!Object.keys(patch).length) continue;
-    if (await patchDeal(ctx, d, patch)) { if ("booked_at" in patch) cleared++; if (onlyAYes) back++; }
+  const tally: Record<string, number> = {};
+  const auto = (evs || []).filter((e) => e.kind === "signed" && e.source === "gmail" && !e.decided_by);
+  if (rev < 1) {
+    const yes = new Map<string, string>(); const signed = new Set<string>();
+    for (const e of evs || []) { if (!e.project_id || e.status !== "applied") continue; if (e.kind === "signed") signed.add(e.project_id); else if (!yes.has(e.project_id) || e.occurred_at < yes.get(e.project_id)!) yes.set(e.project_id, e.occurred_at); }
+    for (const d of deals) {
+      const patch: Record<string, unknown> = {};
+      if (yes.has(d.id) && !d.accepted_at) patch.accepted_at = yes.get(d.id);
+      if (d.booked_at && !signed.has(d.id)) patch.booked_at = null;
+      const onlyAYes = d.source === "inbox" && !d.tracker_ref && !d.bookings_ref && !d.ledger_ref && d.status === "confirmed" && yes.has(d.id) && !signed.has(d.id);
+      if (onlyAYes) { patch.status = "negotiating"; patch.visible = false; }
+      if (!Object.keys(patch).length) continue;
+      if (await patchDeal(ctx, d, patch)) { if ("booked_at" in patch) tally.cleared = (tally.cleared || 0) + 1; if (onlyAYes) tally.back_to_negotiating = (tally.back_to_negotiating || 0) + 1; }
+    }
+  }
+  if (rev >= 1 && auto.length) {
+    // a date stays if a person put it there: typed into the deal, or by matching the contract themselves
+    const byPerson = new Set((evs || []).filter((e) => e.kind === "signed" && e.status === "applied" && e.project_id && !auto.includes(e)).map((e) => e.project_id as string));
+    const dated = new Set(auto.filter((e) => e.status === "applied" && e.project_id).map((e) => e.project_id as string));
+    for (const d of deals) if (d.booked_at && dated.has(d.id) && !byPerson.has(d.id) && (await patchDeal(ctx, d, { booked_at: null }))) tally.undated = (tally.undated || 0) + 1;
+    const ids = auto.map((e) => e.id);
+    for (let i = 0; i < ids.length; i += 100) { const { error: de } = await ctx.sb.from("crm_events").delete().in("id", ids.slice(i, i + 100)); if (de) { log("booking repair stopped", de.message); return; } }
+    tally.taken_back = ids.length;
   }
   // from this month on a deal only counts once its contract is signed; earlier months keep the trackers' own record
-  await saveSettings(ctx, { booked_rev: 1, contracts_cursor: null, signed_from: ctx.today.slice(0, 7) });
-  log("bookings re-dated", JSON.stringify({ cleared, back_to_negotiating: back }));
+  await saveSettings(ctx, { booked_rev: BOOKED_REV, contracts_cursor: null, signed_from: ctx.settings.signed_from || ctx.today.slice(0, 7) });
+  log("bookings re-dated", JSON.stringify(tally));
 }
 
 export async function readContracts(ctx: Ctx, deals: Deal[]): Promise<number> {
-  await undoOldBookings(ctx, deals);
+  await repairBookings(ctx, deals);
   const g = await googleToken(ctx.sb, ctx.mailboxUserId);
   if (!g || !/gmail\.readonly/.test(g.scopes)) return 0;
   const { data: me } = await ctx.sb.from("profiles").select("email").eq("id", ctx.mailboxUserId).single();
@@ -132,13 +185,18 @@ export async function readContracts(ctx: Ctx, deals: Deal[]): Promise<number> {
       if (new Set(ids.map((x) => x.threadId)).size <= MAX_THREADS || end - cursor < 2 * 864e5) break;
       end = cursor + Math.floor((end - cursor) / 2);          // a busy stretch: take it in smaller bites
     }
-  } catch (e) { if (e instanceof GmailError) { log("contracts", e.message); return 0; } throw e; }
+  } catch (e) { if (e instanceof GmailError) { log("contracts", e.message.replace(/\s+/g, " ").slice(0, 220)); return 0; } throw e; }
   const threads = [...new Set(ids.map((x) => x.threadId))].slice(0, MAX_THREADS * 2);
-  const signals: Signal[] = [];
-  for (const id of threads) {
-    try { const t = await gmailThread(g.token, id); if (t) signals.push(...readThread(ctx, t)); }
-    catch (e) { if (e instanceof GmailError) { log("contracts", e.message); return 0; } throw e; }      // nothing saved: the same window is read again
-    await sleep(120);
+  const signals: Signal[] = []; let waited = false;
+  for (let i = 0; i < threads.length; i++) {
+    try { const t = await gmailThread(g.token, threads[i]); if (t) signals.push(...readThread(ctx, t)); }
+    catch (e) {
+      if (!(e instanceof GmailError)) throw e;
+      // Gmail's quota is counted per minute: wait one out, once, and carry on from the same thread
+      if (e.limited && !waited) { waited = true; await sleep(65e3); i--; continue; }
+      log("contracts", e.message.replace(/\s+/g, " ").slice(0, 220)); return 0;      // nothing saved: the same window is read again next pass
+    }
+    await sleep(250);
   }
   signals.sort((a, b) => a.at.localeCompare(b.at));
   const tally: Record<string, number> = {}; const seen = new Set<string>();

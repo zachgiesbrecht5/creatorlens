@@ -15,6 +15,16 @@ export async function crmUser(): Promise<CrmUser | null> {
   const { profile, insider, admin } = await currentAccess();
   if (!profile || !insider) return null;
   const sb = supabaseAdmin();
+  // A roster creator's login is marked as a creator the first time any page loads for them. Until that has
+  // happened their account looks like a teammate's, so check the roster here too: a creator never gets the desk.
+  if (!admin) {
+    const email = String(profile.email || "").trim();
+    const [{ data: byId }, { data: byEmail }] = await Promise.all([
+      sb.from("roster_creators").select("id").eq("creator_user_id", profile.id).limit(1),
+      email ? sb.from("roster_creators").select("id").ilike("creator_email", email.replace(/[%_\\]/g, "\\$&")).limit(1) : Promise.resolve({ data: [] as { id: string }[] }),
+    ]);
+    if (byId?.length || byEmail?.length) return null;
+  }
   const { data: org } = await sb.from("orgs").select("id,owner_id,crm").eq("is_house", true).limit(1).maybeSingle();
   if (!org?.owner_id || !org.crm || !Object.keys(org.crm).length) return null;
   if (!admin && profile.org_id !== org.id) return null;
