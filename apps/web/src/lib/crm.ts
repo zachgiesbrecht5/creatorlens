@@ -179,10 +179,18 @@ export type BookedLine = { id: string; brand: string; creatorId: string; creator
 export async function loadBooked(me: CrmUser, creators: CreatorLite[]): Promise<BookedLine[]> {
   const sb = supabaseAdmin();
   const since = new Date(Date.now() - 400 * 864e5).toISOString();
-  const { data } = await sb.from("projects").select("id,brand,roster_creator_id,owner_id,brand_rate,commission,currency,booked_at,booked_month,project_month,source,status,live_at,invoice_sent_at,brand_paid_at,paid_at,ledger_status,lost_reason,created_at")
-    .eq("org_id", me.orgId).or(`booked_at.gte."${since}",booked_month.gte."${since.slice(0, 10)}",status.in.(confirmed,in_production),and(source.in.(inbox,manual),created_at.gte."${since}")`).limit(3000);
+  const cols = "id,brand,roster_creator_id,owner_id,brand_rate,commission,currency,booked_at,booked_month,project_month,source,status,live_at,invoice_sent_at,brand_paid_at,paid_at,ledger_status,lost_reason,created_at";
+  const q = () => sb.from("projects").select(cols).eq("org_id", me.orgId).limit(3000);
+  // three plain reads, joined here: deals with a signing date or a tracker month, deals sitting at booked,
+  // and deals added from the inbox or by hand (the last two are what can be waiting on a contract)
+  const [dated, open, added] = await Promise.all([
+    q().or(`booked_at.gte."${since}",booked_month.gte."${since.slice(0, 10)}"`),
+    q().in("status", ["confirmed", "in_production"]),
+    q().in("source", ["inbox", "manual"]).gte("created_at", since),
+  ]);
+  const data = [...new Map([...(dated.data || []), ...(open.data || []), ...(added.data || [])].map((d) => [d.id, d])).values()];
   const c = new Map(creators.map((x) => [x.id, x]));
-  return (data || []).map((d) => ({ d, st: dealStage(d) as Stage })).filter(({ st }) => st !== "lost" && st !== "negotiating").map(({ d, st }) => {
+  return data.map((d) => ({ d, st: dealStage(d) as Stage })).filter(({ st }) => st !== "lost" && st !== "negotiating").map(({ d, st }) => {
     const mine = me.admin || d.owner_id === me.id || c.get(d.roster_creator_id)?.managerId === me.id;
     return { id: d.id, brand: mine ? brandCore(d.brand) : "", creatorId: d.roster_creator_id, creatorFirst: mine ? c.get(d.roster_creator_id)?.first || "" : "", ownerId: d.owner_id, rate: num(d.brand_rate), commission: num(d.commission), currency: d.currency || "USD", bookedAt: d.booked_at, bookedMonth: d.booked_month, projectMonth: d.project_month, stage: st, source: d.source, createdAt: d.created_at, mine };
   });
