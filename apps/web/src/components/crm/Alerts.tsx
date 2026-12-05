@@ -20,31 +20,30 @@ export function Alerts() {
   async function copy(topic: string) {
     try { await navigator.clipboard.writeText(topic); setCopied(true); setTimeout(() => setCopied(false), 1600); } catch { setMsg("Couldn't copy. Select the topic and copy it by hand."); }
   }
-  if (!st) return <div className="alerts" role="status">{msg || "Loading your alert settings…"}</div>;
+  if (!st) return <div className="alerts" role="status">{msg || "Loading…"}</div>;
   return (
     <div className="alerts">
       {!st.team && (
         <p className="alerts-team">
-          {st.admin ? "Phone alerts are switched off for the whole team, so nobody is getting any yet." : "Phone alerts aren't switched on for the team yet. An owner can turn them on from here."}
+          {st.admin ? "Phone alerts are off for the whole team." : "Phone alerts aren't on for the team yet. An owner can switch them on."}
           {st.admin && <button type="button" className="crm-btn" disabled={busy} onClick={() => send({ teamPush: true })}>Turn on for the team</button>}
         </p>
       )}
       {st.on && st.topic ? (
         <>
-          <p><b>Yours are on.</b> To get them, install the free ntfy app on your phone and subscribe to this topic. If you already follow it, there's nothing to do.</p>
-          <p className="alerts-topic"><code>{st.topic}</code><button type="button" className="crm-btn" onClick={() => copy(st.topic!)}>{copied ? "Copied" : "Copy topic"}</button><a className="crm-btn" href={`https://ntfy.sh/${st.topic}`} target="_blank" rel="noreferrer">Open in ntfy</a></p>
-          <p className="alerts-fine">New things only, weekdays 8am to 7pm, at most one push every three hours. A push names the brand and creator, never an amount. Anyone with the topic can read them, so keep it to yourself.</p>
+          <p><b>Yours are on.</b> Subscribe to this topic in the free ntfy app. Keep it to yourself: anyone who has it can read your alerts.</p>
+          <p className="alerts-topic"><code>{st.topic}</code><button type="button" className="crm-btn" onClick={() => copy(st.topic!)}>{copied ? "Copied" : "Copy"}</button><a className="crm-btn" href={`https://ntfy.sh/${st.topic}`} target="_blank" rel="noreferrer">Open in ntfy</a></p>
           <p className="alerts-acts">
             <button type="button" className="crm-btn crm-btn-quiet" disabled={busy} onClick={() => send({ push: false })}>Turn mine off</button>
-            <button type="button" className="crm-btn crm-btn-quiet" disabled={busy} onClick={() => { if (window.confirm("Make a new topic? Your phone stops getting alerts until you subscribe to the new one.")) send({ topic: "new" }); }}>Make a new topic</button>
+            <button type="button" className="crm-btn crm-btn-quiet" disabled={busy} onClick={() => { if (window.confirm("Make a new topic? Your phone stops getting alerts until you subscribe to the new one.")) send({ topic: "new" }); }}>New topic</button>
             {st.admin && st.team && <button type="button" className="crm-btn crm-btn-quiet" disabled={busy} onClick={() => send({ teamPush: false })}>Turn off for the team</button>}
           </p>
         </>
       ) : (
         <>
-          <p>Get a push on your phone when something new needs you. Weekdays 8am to 7pm, at most one every three hours, names only.</p>
+          <p>A push on your phone when something new needs you. Weekdays in working hours, names only, never amounts.</p>
           <p className="alerts-acts">
-            <button type="button" className="crm-btn crm-btn-blue" disabled={busy} onClick={() => send({ push: true })}>Turn mine on</button>
+            <button type="button" className="crm-btn crm-btn-main" disabled={busy} onClick={() => send({ push: true })}>Turn mine on</button>
             {st.admin && st.team && <button type="button" className="crm-btn crm-btn-quiet" disabled={busy} onClick={() => send({ teamPush: false })}>Turn off for the team</button>}
           </p>
         </>

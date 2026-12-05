@@ -2,13 +2,9 @@
 export type Stage = "negotiating" | "booked" | "production" | "live" | "invoiced" | "paid" | "paid_out" | "lost";
 export const STAGES: Stage[] = ["negotiating", "booked", "production", "live", "invoiced", "paid", "paid_out"];
 export const STAGE_LABEL: Record<Stage, string> = { negotiating: "Negotiating", booked: "Booked", production: "In production", live: "Live", invoiced: "Invoiced", paid: "Brand paid", paid_out: "Paid out", lost: "Lost" };
-export const STAGE_HINT: Record<Stage, string> = {
-  negotiating: "An offer is out, or it's agreed and waiting on the contract", booked: "Contract signed. Brief and content next", production: "The creator is making it", live: "Posted. Invoice next",
-  invoiced: "Waiting on the brand's payment", paid: "Brand paid. Creator payout owed", paid_out: "Creator paid. Done", lost: "Didn't happen",
-};
 
 export type DealView = {
-  id: string; brand: string; brandShort: string; domain: string | null; creatorId: string; creatorName: string; creatorFirst: string; avatar: string | null;
+  id: string; brand: string; brandShort: string; creatorId: string; creatorName: string; creatorFirst: string; avatar: string | null;
   ownerId: string | null; ownerName: string | null; stage: Stage; status: string; title: string | null; deliverables: string | null; usage: string | null; notes: string | null;
   due_at: string | null; go_live_at: string | null; live_at: string | null; live_url: string | null; rate: number | null; fee: number | null; commission: number | null; currency: string;
   net_terms: number | null; invoice_sent_at: string | null; payment_due_at: string | null; brand_paid_at: string | null; paid_at: string | null; booked_at: string | null; accepted_at: string | null;
@@ -17,6 +13,14 @@ export type DealView = {
   /** booked in the trackers or on the board, but with no signing date the leaderboard isn't counting it yet */
   uncounted: boolean;
 };
+/** The few words a deal's line gets, and only when there's something to say: late, waiting, unsigned. */
+export function dealNote(d: Pick<DealView, "stage" | "flag" | "uncounted" | "accepted_at" | "lost_reason">): { tone?: "late" | "soon" | "ok"; text: string } | null {
+  if (d.stage === "lost") return { text: d.lost_reason === "Removed" ? "removed" : d.lost_reason || "" };
+  if (d.flag?.tone === "late" || d.flag?.tone === "soon") return d.flag;
+  if (d.uncounted) return { tone: "soon", text: "unsigned" };
+  if (d.stage === "negotiating" && d.accepted_at) return { text: "said yes" };
+  return d.flag;
+}
 export type PendingView = {
   id: string; kind: string; summary: string; brand: string | null; creatorId: string | null; creatorName: string | null; occurred_at: string; url: string | null;
   payload: Record<string, any>; candidates: { id: string; label: string }[]; ownerName: string | null;
@@ -44,4 +48,3 @@ export const monthName = (iso: string | null | undefined, long = false) => (iso 
 export const timeOf = (iso: string, tz?: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz });
 export const dayTime = (iso: string, tz?: string) => new Date(iso).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: tz });
 export const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
-export const favicon = (domain: string | null, size = 64) => (domain ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=${size}` : null);

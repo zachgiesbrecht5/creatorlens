@@ -4,7 +4,7 @@
 //   managers             -> deals they own or whose creator they manage, their own nudges, the leaderboard totals
 //   creators / outsiders -> nothing here
 import { currentAccess, supabaseAdmin } from "@/lib/supabase";
-import { dealStage, brandCore, localDate, daysBetween, paymentDue, occurrences, weekStart, monthStart } from "@creatorlens/engine";
+import { dealStage, brandCore, localDate, daysBetween, paymentDue, occurrences } from "@creatorlens/engine";
 import type { DealView, PendingView, NudgeView, Person, CreatorLite, Stage } from "@/lib/crm-format";
 import { STAGE_LABEL, money, day } from "@/lib/crm-format";
 
@@ -35,7 +35,6 @@ export async function crmUser(): Promise<CrmUser | null> {
 
 const DEAL_COLS = "id,roster_creator_id,owner_id,brand,brand_id,title,deliverables,usage,notes,status,due_at,go_live_at,live_at,live_url,fee,brand_rate,commission,currency,net_terms,invoice_sent_at,payment_due_at,brand_paid_at,paid_at,booked_at,accepted_at,booked_month,project_month,ledger_status,tracker_ref,bookings_ref,ledger_ref,source,thread_id,contact_email,created_at,last_activity_at,lost_reason";
 const first = (n: string) => n.split(/\s+/)[0];
-const brandKey = (name: string) => name.toLowerCase().replace(/^@/, "").replace(/[^a-z0-9]/g, "");
 const num = (v: unknown) => (v == null ? null : Number(v));
 
 function flagOf(d: any, stage: Stage, today: string): DealView["flag"] {
@@ -80,12 +79,6 @@ export async function loadCrm(me: CrmUser): Promise<CrmData> {
 
   // a deal folded into another one is kept only so its tracker rows don't come back as a new deal; it's never shown
   const visible = (rows || []).filter((d) => mine(d) && !/^merged\b/i.test(d.lost_reason || ""));
-  const keys = [...new Set(visible.map((d) => brandKey(brandCore(d.brand))).filter(Boolean))];
-  const domains = new Map<string, string>();
-  for (let i = 0; i < keys.length; i += 150) {
-    const { data: bs } = await sb.from("brands").select("key,domain,website").in("key", keys.slice(i, i + 150));
-    for (const b of bs || []) { const dom = b.domain || (b.website ? String(b.website).replace(/^https?:\/\/(www\.)?/, "").replace(/\/.*$/, "") : null); if (dom) domains.set(b.key, dom); }
-  }
   const thread = (id: string | null) => (id && me.mailbox ? `https://mail.google.com/mail/?authuser=${encodeURIComponent(me.mailbox)}#all/${id}` : null);
   const deals: DealView[] = visible.map((d) => {
     const stage = dealStage(d) as Stage; const c = creator.get(d.roster_creator_id); const short = brandCore(d.brand);
@@ -95,7 +88,7 @@ export async function loadCrm(me: CrmUser): Promise<CrmData> {
     if (rate != null && share != null && cut != null && share > 0 && cut + share > rate + 0.5) cut = Math.max(0, +(rate - share).toFixed(2));
     if (cut == null && rate != null && share != null) cut = Math.max(0, +(rate - share).toFixed(2));      // the tracker left it blank: what's left after Rootfor's share
     return {
-      id: d.id, brand: d.brand, brandShort: short, domain: domains.get(brandKey(short)) || null, creatorId: d.roster_creator_id, creatorName: c?.name || "Creator", creatorFirst: c?.first || "Creator", avatar: c?.avatar || null,
+      id: d.id, brand: d.brand, brandShort: short, creatorId: d.roster_creator_id, creatorName: c?.name || "Creator", creatorFirst: c?.first || "Creator", avatar: c?.avatar || null,
       ownerId: d.owner_id, ownerName: d.owner_id ? person.get(d.owner_id)?.first || null : null, stage, status: d.status, title: d.title, deliverables: d.deliverables, usage: d.usage, notes: d.notes,
       due_at: d.due_at, go_live_at: d.go_live_at, live_at: d.live_at, live_url: d.live_url, rate, fee: cut, commission: share, currency: d.currency || "USD",
       net_terms: d.net_terms, invoice_sent_at: d.invoice_sent_at, payment_due_at: d.payment_due_at, brand_paid_at: d.brand_paid_at, paid_at: d.paid_at, booked_at: d.booked_at, accepted_at: d.accepted_at, booked_month: d.booked_month,
@@ -152,13 +145,6 @@ export async function loadCalls(me: CrmUser, from: Date, to: Date, opts: { creat
       out.push({ id: `${c.id}:${at.getTime()}`, title: c.title, at: at.toISOString(), ends: new Date(at.getTime() + len).toISOString(), repeating: !!c.rrule, creatorId: c.roster_creator_id, brand: c.brand, projectId: c.project_id, ownerName: c.owner_id ? person.get(c.owner_id) || null : null, guests: ((c.attendees as any[]) || []).map((a) => a.name || a.email).filter(Boolean).slice(0, 8), location: c.location, notes: c.notes, notesUrl: c.notes_url });
   }
   return out.sort((a, b) => a.at.localeCompare(b.at));
-}
-
-export type Board = { week: { start: string; end: string }; month: { start: string; label: string; goal: number | null } };
-export function periods(me: CrmUser): { weekStart: Date; weekEnd: Date; lastWeekStart: Date; monthStart: Date; nextMonthStart: Date } {
-  const now = new Date();
-  const ws = weekStart(now, me.tz), lws = weekStart(now, me.tz, 1);
-  return { weekStart: ws, weekEnd: new Date(ws.getTime() + 7 * 864e5), lastWeekStart: lws, monthStart: monthStart(now, me.tz), nextMonthStart: monthStart(now, me.tz, 1) };
 }
 
 /** Can this person change this deal? Admins always; a manager when it's theirs or their creator's. */

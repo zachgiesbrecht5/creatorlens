@@ -17,11 +17,11 @@ export function Unmatched({ names, creators }: { names: string[]; creators: Crea
   }
   return (
     <div className="crm-note">
-      {left.length === 1 ? "One name in the trackers doesn't match a creator, so its rows are waiting." : `${left.length} names in the trackers don't match a creator, so their rows are waiting.`}
+      {left.length === 1 ? "A name in the trackers doesn't match a creator." : `${left.length} names in the trackers don't match a creator.`}
       {left.map((n) => (
-        <div key={n} style={{ marginTop: 6 }}>
+        <div key={n}>
           <b>{n}</b> is
-          <select className="crm-sel" value={pick[n] || ""} onChange={(e) => setPick((p) => ({ ...p, [n]: e.target.value }))} aria-label={`Who is ${n}`}><option value="">pick a creator</option>{creators.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+          <select className="crm-sel" value={pick[n] || ""} onChange={(e) => setPick((p) => ({ ...p, [n]: e.target.value }))} aria-label={`Who is ${n}`}><option value="">Pick a creator</option>{creators.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
           <button type="button" className="crm-btn" disabled={busy || !pick[n]} onClick={() => send(n, pick[n])}>Save</button>
           <button type="button" className="crm-btn crm-btn-quiet" disabled={busy} onClick={() => send(n, null)}>Not a creator</button>
         </div>
