@@ -437,7 +437,10 @@ describe("nudges", () => {
     // once there's a yes, the thing to chase is the contract: it isn't booked until that's signed
     expect(run([deal({ stage: "negotiating", last_activity_at: "2026-11-27T10:00:00Z", accepted_at: "2026-11-27T10:00:00Z" })], "2026-12-04")).toMatchObject([{ kind: "contract_wait", title: "Kroger x Jimmy was agreed Nov 27 and the contract isn't signed", severity: 2 }]);
     expect(run([deal({ stage: "negotiating", accepted_at: "2026-12-03T10:00:00Z" })], "2026-12-04")).toEqual([]);
-    expect(run([deal({ stage: "booked", accepted_at: "2026-11-01T10:00:00Z" })], "2026-12-04").filter((n) => n.kind === "contract_wait")).toEqual([]);
+    // filed as booked in the tracker, still no signature: the same chase
+    expect(run([deal({ stage: "production", accepted_at: "2026-11-27T10:00:00Z" })], "2026-12-04").map((n) => n.kind)).toEqual(["contract_wait"]);
+    // signed: nothing to chase
+    expect(run([deal({ stage: "booked", accepted_at: "2026-11-01T10:00:00Z", booked_at: "2026-11-03T10:00:00Z" })], "2026-12-04").filter((n) => n.kind === "contract_wait")).toEqual([]);
   });
   it("a creator with nothing next month, from the 15th, to their manager", () => {
     expect(run([], "2026-12-10")).toEqual([]);

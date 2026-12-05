@@ -636,7 +636,7 @@ export function parseInviteSubject(subject: unknown): { verb: string; title: str
 export type NudgeDeal = {
   id: string; brand: string; roster_creator_id: string; owner_id: string | null; stage: Stage; due_at: string | null; go_live_at: string | null;
   live_at: string | null; invoice_sent_at: string | null; net_terms: number | null; payment_due_at: string | null; brand_paid_at: string | null;
-  project_month: string | null; last_activity_at: string | null; created_at: string; ledger_status: string | null; fee: number | null; accepted_at?: string | null;
+  project_month: string | null; last_activity_at: string | null; created_at: string; ledger_status: string | null; fee: number | null; accepted_at?: string | null; booked_at?: string | null;
 };
 export type NudgeCreator = { id: string; name: string; manager_id: string | null; active: boolean };
 export type NudgeSpec = { user_id: string; kind: string; dedupe_key: string; project_id: string | null; roster_creator_id: string | null; title: string; detail: string | null; severity: 1 | 2 | 3 };
@@ -674,9 +674,10 @@ export function computeNudges(input: { deals: NudgeDeal[]; creators: NudgeCreato
     }
     if (d.stage === "live" && d.live_at && !d.invoice_sent_at && daysBetween(d.live_at, today) >= 7 && daysBetween(d.live_at, today) <= 90)
       out.push({ ...base, kind: "invoice_missing", dedupe_key: `invoice_missing:${d.id}`, title: `${brand} x ${name} went live ${short(d.live_at)} with no invoice yet`, detail: `${plural(daysBetween(d.live_at, today), "day")} since it posted`, severity: 2 });
-    const yes = d.stage === "negotiating" ? (d.accepted_at || "").slice(0, 10) : "";
+    // agreed in words, but it isn't booked until the contract is signed: chase the paperwork, not the conversation.
+    // That holds while it sits in negotiating, and just as much once the trackers have moved it along unsigned.
+    const yes = ["negotiating", "booked", "production"].includes(d.stage) && !d.booked_at ? (d.accepted_at || "").slice(0, 10) : "";
     if (yes) {
-      // agreed in words, but it isn't booked until the contract is signed: chase the paperwork, not the conversation
       const waited = daysBetween(yes, today);
       if (waited >= 4 && waited <= 60) out.push({ ...base, kind: "contract_wait", dedupe_key: `contract_wait:${d.id}`, title: `${brand} x ${name} was agreed ${short(yes)} and the contract isn't signed`, detail: `${plural(waited, "day")} since the yes. It counts as booked the day it's signed`, severity: waited >= 10 ? 3 : 2 });
     } else if (d.stage === "negotiating") {
