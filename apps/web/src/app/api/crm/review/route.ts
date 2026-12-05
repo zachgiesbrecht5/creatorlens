@@ -30,18 +30,21 @@ export async function POST(req: NextRequest) {
   let dealId: string | null = b.dealId || null;
   if (dealId) {
     const ok = await canEditDeal(me, dealId); if (!ok) return NextResponse.json({ error: "Not yours to change" }, { status: 403 });
-    const eff = eventEffect(kind, payload, ok.deal, opts);
+    // a person saying "this contract is this deal's" settles the booking date, whatever was on the deal before
+    const eff = eventEffect(kind, payload, ok.deal, { ...opts, replace: kind === "signed" });
     if (Object.keys(eff.patch).length) await sb.from("projects").update({ ...eff.patch, last_activity_at: ev.occurred_at, updated_at: now }).eq("id", dealId);
     // next time this payer sends money, it's known whose it is
     if (kind === "payment_in" && payload.payer && brandSimilarity(payload.payer, ok.deal.brand) < 0.7) await sb.from("crm_aliases").upsert({ org_id: me.orgId, kind: "payer", key: crmKey(payload.payer), brand: ok.deal.brand }, { onConflict: "org_id,kind,key" });
+    // money matched to a deal the trackers already show as paid changes nothing on the deal: it's kept as the proof
+    if (kind === "payment_in" && !ok.deal.brand_paid_at && !eff.patch.brand_paid_at) await sb.from("projects").update({ brand_paid_at: String(ev.occurred_at).slice(0, 10) }).eq("id", dealId);
   } else {
     if (kind === "payment_in" || kind === "payout") return NextResponse.json({ error: "Pick which deal this money is for" }, { status: 400 });
     if (!roster || roster.user_id !== me.ownerId) return NextResponse.json({ error: "Pick which creator this is for" }, { status: 400 });
     if (!brand) return NextResponse.json({ error: "Brand is required" }, { status: 400 });
-    const eff = eventEffect(kind === "booked" || kind === "accepted" ? kind : "offer", payload, null, opts);
+    const eff = eventEffect(kind === "booked" || kind === "accepted" || kind === "signed" ? kind : "offer", payload, null, opts);
     if (!eff.create) return NextResponse.json({ error: "Nothing to add" }, { status: 400 });
     const { data: made, error } = await sb.from("projects").insert({
-      user_id: me.ownerId, org_id: me.orgId, roster_creator_id: roster.id, owner_id: ev.owner_id || roster.manager_id || me.id, source: "inbox", source_ref: ev.source_ref, currency: "USD",
+      user_id: me.ownerId, org_id: me.orgId, roster_creator_id: roster.id, owner_id: roster.manager_id || ev.owner_id || me.id, source: "inbox", source_ref: ev.source_ref, currency: "USD",
       brand, thread_id: String(ev.source_ref || "").startsWith("gmail:") ? ev.evidence_url?.split("#all/")[1] || null : null, last_activity_at: ev.occurred_at, ...eff.create,
     }).select("id").single();
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });

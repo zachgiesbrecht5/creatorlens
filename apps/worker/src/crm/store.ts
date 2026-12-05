@@ -10,12 +10,12 @@ export type Deal = {
   id: string; roster_creator_id: string; owner_id: string | null; brand: string; title: string | null; deliverables: string | null; status: string;
   due_at: string | null; go_live_at: string | null; fee: number | null; brand_rate: number | null; commission: number | null; currency: string;
   invoice_sent_at: string | null; paid_at: string | null; brand_paid_at: string | null; payment_due_at: string | null; net_terms: number | null;
-  booked_at: string | null; booked_month: string | null; project_month: string | null; live_at: string | null; live_url: string | null;
+  booked_at: string | null; accepted_at: string | null; booked_month: string | null; project_month: string | null; live_at: string | null; live_url: string | null;
   usage: string | null; notes: string | null; source: string; source_ref: string | null; tracker_ref: string | null; bookings_ref: string | null;
   ledger_ref: string | null; ledger_status: string | null; snaps: Record<string, Record<string, unknown>>; thread_id: string | null;
   last_activity_at: string | null; created_at: string; visible: boolean; contact_name: string | null; contact_email: string | null; lost_reason: string | null;
 };
-export const DEAL_COLS = "id,roster_creator_id,owner_id,brand,title,deliverables,status,due_at,go_live_at,fee,brand_rate,commission,currency,invoice_sent_at,paid_at,brand_paid_at,payment_due_at,net_terms,booked_at,booked_month,project_month,live_at,live_url,usage,notes,source,source_ref,tracker_ref,bookings_ref,ledger_ref,ledger_status,snaps,thread_id,last_activity_at,created_at,visible,contact_name,contact_email,lost_reason";
+export const DEAL_COLS = "id,roster_creator_id,owner_id,brand,title,deliverables,status,due_at,go_live_at,fee,brand_rate,commission,currency,invoice_sent_at,paid_at,brand_paid_at,payment_due_at,net_terms,booked_at,accepted_at,booked_month,project_month,live_at,live_url,usage,notes,source,source_ref,tracker_ref,bookings_ref,ledger_ref,ledger_status,snaps,thread_id,last_activity_at,created_at,visible,contact_name,contact_email,lost_reason";
 
 export type Ctx = {
   sb: SupabaseClient; orgId: string; ownerId: string; settings: Record<string, any>; roster: Roster[]; rosterById: Map<string, Roster>;
@@ -111,7 +111,6 @@ export async function applyEvent(ctx: Ctx, deals: Deal[], a: {
   if (a.deal) {
     const patch: Record<string, unknown> = { ...eff.patch, last_activity_at: a.at };
     if (a.threadId && !a.deal.thread_id) patch.thread_id = a.threadId;
-    if (a.ownerId && (a.kind === "accepted" || a.kind === "booked") && eff.patch.booked_at && a.ownerId !== a.deal.owner_id) patch.owner_id = a.ownerId;
     if (!Object.keys(eff.patch).length) { await patchDeal(ctx, a.deal, { last_activity_at: a.at, ...(patch.thread_id ? { thread_id: patch.thread_id } : {}) }); return "noop"; }
     if (!(await logEvent(ctx, { source: a.source, ref: a.ref, kind: a.kind, deal: a.deal, summary: a.summary, payload: { ...a.payload, changed: Object.keys(eff.patch) }, url: a.url, at: a.at, ownerId: a.ownerId }))) return "noop";
     await patchDeal(ctx, a.deal, patch);
@@ -120,7 +119,9 @@ export async function applyEvent(ctx: Ctx, deals: Deal[], a: {
   const canCreate = !!eff.create && !!a.rosterId && !!a.brand;
   if (canCreate && a.create) {
     if (!(await logEvent(ctx, { source: a.source, ref: a.ref, kind: a.kind, rosterId: a.rosterId, brand: a.brand, summary: a.summary, payload: a.payload, url: a.url, at: a.at, ownerId: a.ownerId }))) return "noop";
-    const d = await createDeal(ctx, a.rosterId!, { ...eff.create, brand: a.brand, thread_id: a.threadId || null, last_activity_at: a.at, ...(a.ownerId ? { owner_id: a.ownerId } : {}) }, "inbox", a.threadId || a.ref);
+    // a deal belongs to whoever represents the creator; the teammate on the email only stands in when nobody does
+    const rep = ctx.rosterById.get(a.rosterId!)?.manager_id || a.ownerId || null;
+    const d = await createDeal(ctx, a.rosterId!, { ...eff.create, brand: a.brand, thread_id: a.threadId || null, last_activity_at: a.at, ...(rep ? { owner_id: rep } : {}) }, "inbox", a.threadId || a.ref);
     if (!d) return "noop";
     deals.push(d);
     await ctx.sb.from("crm_events").update({ project_id: d.id }).eq("org_id", ctx.orgId).eq("source_ref", a.ref);

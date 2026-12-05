@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { crmUser, canEditDeal } from "@/lib/crm";
-import { dealStage, stagePatch, STAGES, STAGE_LABEL, type Stage } from "@creatorlens/engine";
+import { dealStage, stagePatch, zonedToUtc, STAGES, STAGE_LABEL, type Stage } from "@creatorlens/engine";
 
 const TEXT = ["brand", "title", "deliverables", "usage", "notes", "currency", "live_url", "contact_name", "contact_email", "lost_reason"] as const;
 const DATES = ["due_at", "go_live_at", "live_at", "invoice_sent_at", "payment_due_at", "brand_paid_at", "paid_at", "project_month"] as const;
@@ -43,6 +43,12 @@ export async function POST(req: NextRequest) {
     fields.owner_id = b.owner_id || null;
   }
   if (fields.currency && !["USD", "CAD"].includes(String(fields.currency))) delete fields.currency;
+  // "Contract signed" is the booking date. Typed as a day; kept as noon that day in the team's time zone.
+  if (b.contract_signed !== undefined) {
+    if (b.contract_signed === "" || b.contract_signed == null) fields.booked_at = null;
+    else if (isDate(b.contract_signed)) { const [y, m, d] = String(b.contract_signed).split("-").map(Number); fields.booked_at = zonedToUtc(y, m, d, 12, 0, 0, me.tz).toISOString(); }
+    else return NextResponse.json({ error: "Contract signed isn't a date" }, { status: 400 });
+  }
   // "Removed" and "Merged" are how a deal is kept off the board for good; a typed reason can't claim them
   if (typeof fields.lost_reason === "string" && /^(removed|merged)\b/i.test(fields.lost_reason)) fields.lost_reason = `Reason: ${fields.lost_reason}`;
   const rate = Number(me.settings.commission_rate ?? 0.2);
@@ -53,17 +59,18 @@ export async function POST(req: NextRequest) {
     if (!r || r.user_id !== me.ownerId) return NextResponse.json({ error: "Pick a creator" }, { status: 400 });
     if (!me.admin && r.manager_id !== me.id) return NextResponse.json({ error: "That creator isn't yours" }, { status: 403 });
     if (!fields.brand) return NextResponse.json({ error: "Brand is required" }, { status: 400 });
-    const stage: Stage = STAGES.includes(b.stage) ? b.stage : "negotiating";
+    // typed in with its contract date: it's booked, whatever stage was left selected
+    const stage: Stage = STAGES.includes(b.stage) && !(b.stage === "negotiating" && fields.booked_at) ? b.stage : fields.booked_at ? "booked" : "negotiating";
     const gross = fields.brand_rate as number | null | undefined;
     const row: Record<string, unknown> = {
-      user_id: me.ownerId, org_id: me.orgId, roster_creator_id: r.id, owner_id: fields.owner_id ?? me.id, source: "manual", currency: "USD", visible: stage !== "negotiating", last_activity_at: now,
+      user_id: me.ownerId, org_id: me.orgId, roster_creator_id: r.id, owner_id: fields.owner_id ?? r.manager_id ?? me.id, source: "manual", currency: "USD", visible: stage !== "negotiating", last_activity_at: now,
       ...fields, ...stagePatch(stage, me.today),
       ...(gross != null && fields.commission == null ? { commission: +(gross * rate).toFixed(2) } : {}), ...(gross != null && fields.fee == null ? { fee: +(gross * (1 - rate)).toFixed(2) } : {}),
-      ...(stage !== "negotiating" ? { booked_at: now } : {}),
     };
     const { data, error } = await sb.from("projects").insert(row).select("id").single();
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     await sb.from("crm_events").insert({ org_id: me.orgId, source: "manual", kind: "created", project_id: data.id, roster_creator_id: r.id, owner_id: me.id, brand: String(fields.brand), summary: `${me.name.split(" ")[0]} added it by hand`, decided_by: me.id });
+    if (fields.booked_at) await sb.from("crm_events").insert({ org_id: me.orgId, source: "manual", kind: "signed", project_id: data.id, roster_creator_id: r.id, owner_id: me.id, brand: String(fields.brand), summary: `${me.name.split(" ")[0]} entered the contract date`, occurred_at: fields.booked_at, decided_by: me.id });
     return NextResponse.json({ ok: true, id: data.id });
   }
 
@@ -129,7 +136,8 @@ export async function POST(req: NextRequest) {
     for (const [k, v] of Object.entries(sp)) { if ((DATES as readonly string[]).includes(k) && deal[k] && patch[k] !== null) continue; patch[k] = v; }
     // "visible" is the creator's own portal. A deal that only exists in the team's trackers stays out of it until their project tracker has it.
     const agencySide = !deal.tracker_ref && ["ledger", "bookings"].includes(deal.source);
-    if (target !== "negotiating" && target !== "lost") { if (!agencySide) patch.visible = true; if (!deal.booked_at) patch.booked_at = now; }
+    // moving a deal along says where it stands, not when it was booked: only a signed contract dates a booking
+    if (target !== "negotiating" && target !== "lost" && !agencySide) patch.visible = true;
     // picking a stage brings back a deal that was taken off the board
     if (target !== "lost" && deal.lost_reason && fields.lost_reason === undefined) patch.lost_reason = null;
     if (target === "lost") {
@@ -140,17 +148,28 @@ export async function POST(req: NextRequest) {
     }
     moved = target;
   }
+  // a contract date on a deal that was still being negotiated books it
+  const signedNow = typeof fields.booked_at === "string" && (!deal.booked_at || new Date(fields.booked_at).getTime() !== new Date(deal.booked_at).getTime());
+  if (signedNow && !moved && (deal.status === "negotiating" || (deal.status === "lost" && !/^(removed|merged)\b/i.test(deal.lost_reason || "")))) {
+    patch.status = "confirmed"; if (deal.lost_reason) patch.lost_reason = null;
+    if (!(!deal.tracker_ref && ["ledger", "bookings"].includes(deal.source))) patch.visible = true;
+  }
   if (fields.brand_rate != null && fields.fee === undefined && fields.commission === undefined && deal.brand_rate == null && deal.fee == null) { patch.commission = +(Number(fields.brand_rate) * rate).toFixed(2); patch.fee = +(Number(fields.brand_rate) * (1 - rate)).toFixed(2); }
   if (!Object.keys(patch).length) return NextResponse.json({ ok: true, stage: dealStage(deal) });
   const { data: after, error } = await sb.from("projects").update({ ...patch, last_activity_at: now, updated_at: now }).eq("id", deal.id).select("status,live_at,invoice_sent_at,brand_paid_at,paid_at,ledger_status,lost_reason").single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   const stage = dealStage(after) as Stage;
-  const changed = Object.keys(fields);
+  const changed = Object.keys(fields); const who = me.name.split(" ")[0];
+  const words = (k: string) => (k === "booked_at" ? "contract signed" : k.replace(/_at$/, "").replace(/_/g, " "));
   await sb.from("crm_events").insert({
     org_id: me.orgId, source: "manual", kind: moved ? "stage" : "edit", project_id: deal.id, roster_creator_id: deal.roster_creator_id, owner_id: me.id, brand: deal.brand, decided_by: me.id,
-    summary: moved ? `${me.name.split(" ")[0]} moved it to ${STAGE_LABEL[moved]}` : `${me.name.split(" ")[0]} changed ${changed.map((k) => k.replace(/_at$/, "").replace(/_/g, " ")).join(", ")}`, payload: { fields: changed, stage: moved },
+    summary: moved ? `${who} moved it to ${STAGE_LABEL[moved]}` : `${who} changed ${changed.map(words).join(", ")}`, payload: { fields: changed, stage: moved },
   });
+  // the contract date is the booking: it goes in the deal's history as the signing, on the day it names
+  if (signedNow) await sb.from("crm_events").insert({ org_id: me.orgId, source: "manual", kind: "signed", project_id: deal.id, roster_creator_id: deal.roster_creator_id, owner_id: me.id, brand: deal.brand, decided_by: me.id, summary: `${who} entered the contract date`, occurred_at: fields.booked_at });
   // the trackers can hold a deal further along than where it was just put; say so instead of looking broken
   const held = moved && stage !== moved ? (after.ledger_status ? `The payment tracker says "${after.ledger_status}", so it stays in ${STAGE_LABEL[stage]}.` : `It's already further along, so it stays in ${STAGE_LABEL[stage]}.`) : null;
-  return NextResponse.json({ ok: true, stage, note: held });
+  // moving a deal to Booked says where it stands; the leaderboard still waits for the day the contract was signed
+  const undated = !held && moved && ["booked", "production"].includes(moved) && !deal.booked_at && !fields.booked_at ? "Moved. It joins the leaderboard on the day its contract is signed: that fills in from the inbox, or type it under Contract signed." : null;
+  return NextResponse.json({ ok: true, stage, note: held || undated });
 }

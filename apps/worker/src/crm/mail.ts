@@ -81,7 +81,21 @@ async function onWise(ctx: Ctx, deals: Deal[], m: Mail): Promise<string> {
       if (r === "applied" && brandSimilarity(w.payer, pick.brand) < 0.7) await ctx.sb.from("crm_aliases").upsert({ org_id: ctx.orgId, kind: "payer", key: crmKey(w.payer), brand: pick.brand }, { onConflict: "org_id,kind,key" });
       return "wise_in";
     }
-    const cands = [...new Set([...both, ...byBrand, ...byAmount])].slice(0, 6).map((d) => d.id);
+    // Not waiting on any open deal: the payment tracker may already show it as paid. Then this email is the proof for
+    // that deal, not a question. It has to be the one deal with this amount that was marked paid around this date,
+    // or carry a name we know.
+    const amountFits = (d: Deal) => d.brand_rate != null && (near(w.amount, d.brand_rate, 0.015, 60) || near(w.amount, d.brand_rate * 1.13) || near(w.amount, d.brand_rate * 1.05));
+    const settled = deals.filter((d) => ["paid", "paid_out"].includes(dealStage(d)) && (!d.currency || d.currency === w.currency) && amountFits(d));
+    const aroundThen = settled.filter((d) => { const paid = d.brand_paid_at || d.paid_at; return !!paid && Math.abs(new Date(paid).getTime() - new Date(m.at).getTime()) <= 21 * 864e5; });
+    const known = settled.filter((d) => brandSimilarity(alias?.brand || w.payer, d.brand) >= 0.7 || (!!w.reference && brandSimilarity(w.reference, d.brand) >= 0.7));
+    const done = known.length === 1 ? known[0] : !known.length && aroundThen.length === 1 && !byAmount.length ? aroundThen[0] : null;
+    if (done) {
+      await logEvent(ctx, { source: "wise", ref: `wise:in:${w.transferId || m.id}`, kind: "payment_in", deal: done, summary, payload, url: m.url, at: m.at });
+      if (!done.brand_paid_at) await patchDeal(ctx, done, { brand_paid_at: m.at.slice(0, 10) });
+      if (brandSimilarity(w.payer, done.brand) < 0.7) await ctx.sb.from("crm_aliases").upsert({ org_id: ctx.orgId, kind: "payer", key: crmKey(w.payer), brand: done.brand }, { onConflict: "org_id,kind,key" });
+      return "wise_in";
+    }
+    const cands = [...new Set([...both, ...byBrand, ...byAmount, ...known, ...aroundThen, ...settled])].slice(0, 8).map((d) => d.id);
     await logEvent(ctx, { source: "wise", ref: `wise:in:${w.transferId || m.id}`, kind: "payment_in", status: "pending", summary, payload: { ...payload, candidates: cands }, url: m.url, at: m.at, brand: alias?.brand || null });
     return "wise_in";
   }

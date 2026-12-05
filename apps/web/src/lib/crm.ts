@@ -23,7 +23,7 @@ export async function crmUser(): Promise<CrmUser | null> {
   return { id: profile.id, name: profile.full_name || profile.email, email: profile.email, orgId: org.id, ownerId: org.owner_id, admin, settings: org.crm, tz, today: localDate(new Date(), tz), mailbox: mb?.email || null };
 }
 
-const DEAL_COLS = "id,roster_creator_id,owner_id,brand,brand_id,title,deliverables,usage,notes,status,due_at,go_live_at,live_at,live_url,fee,brand_rate,commission,currency,net_terms,invoice_sent_at,payment_due_at,brand_paid_at,paid_at,booked_at,booked_month,project_month,ledger_status,tracker_ref,bookings_ref,ledger_ref,source,thread_id,contact_email,created_at,last_activity_at,lost_reason";
+const DEAL_COLS = "id,roster_creator_id,owner_id,brand,brand_id,title,deliverables,usage,notes,status,due_at,go_live_at,live_at,live_url,fee,brand_rate,commission,currency,net_terms,invoice_sent_at,payment_due_at,brand_paid_at,paid_at,booked_at,accepted_at,booked_month,project_month,ledger_status,tracker_ref,bookings_ref,ledger_ref,source,thread_id,contact_email,created_at,last_activity_at,lost_reason";
 const first = (n: string) => n.split(/\s+/)[0];
 const brandKey = (name: string) => name.toLowerCase().replace(/^@/, "").replace(/[^a-z0-9]/g, "");
 const num = (v: unknown) => (v == null ? null : Number(v));
@@ -88,14 +88,16 @@ export async function loadCrm(me: CrmUser): Promise<CrmData> {
       id: d.id, brand: d.brand, brandShort: short, domain: domains.get(brandKey(short)) || null, creatorId: d.roster_creator_id, creatorName: c?.name || "Creator", creatorFirst: c?.first || "Creator", avatar: c?.avatar || null,
       ownerId: d.owner_id, ownerName: d.owner_id ? person.get(d.owner_id)?.first || null : null, stage, status: d.status, title: d.title, deliverables: d.deliverables, usage: d.usage, notes: d.notes,
       due_at: d.due_at, go_live_at: d.go_live_at, live_at: d.live_at, live_url: d.live_url, rate, fee: cut, commission: share, currency: d.currency || "USD",
-      net_terms: d.net_terms, invoice_sent_at: d.invoice_sent_at, payment_due_at: d.payment_due_at, brand_paid_at: d.brand_paid_at, paid_at: d.paid_at, booked_at: d.booked_at, booked_month: d.booked_month,
+      net_terms: d.net_terms, invoice_sent_at: d.invoice_sent_at, payment_due_at: d.payment_due_at, brand_paid_at: d.brand_paid_at, paid_at: d.paid_at, booked_at: d.booked_at, accepted_at: d.accepted_at, booked_month: d.booked_month,
       project_month: d.project_month, ledger_status: d.ledger_status, sources: [d.tracker_ref ? "Project tracker" : null, d.bookings_ref ? "Brand Deal Tracker" : null, d.ledger_ref ? "Payment tracker" : null, d.thread_id ? "Inbox" : null, d.source === "manual" ? "Added by hand" : null].filter(Boolean) as string[],
       thread_url: thread(d.thread_id), contact_email: d.contact_email, flag: flagOf(d, stage, me.today), created_at: d.created_at, last_activity_at: d.last_activity_at, lost_reason: d.lost_reason, canEdit: true,
+      uncounted: awaitingContract({ bookedAt: d.booked_at, bookedMonth: d.booked_month, projectMonth: d.project_month, stage, source: d.source, createdAt: d.created_at }, me),
     };
   });
   const dealById = new Map(deals.map((d) => [d.id, d]));
   const pending: PendingView[] = (pend || []).filter((e) => me.admin || e.owner_id === me.id || (e.roster_creator_id && creator.get(e.roster_creator_id)?.managerId === me.id)).map((e) => ({
-    id: e.id, kind: e.kind, summary: e.summary || "", brand: e.brand, creatorId: e.roster_creator_id, creatorName: e.roster_creator_id ? creator.get(e.roster_creator_id)?.name || null : null, occurred_at: e.occurred_at, url: e.evidence_url,
+    // money prints in its own currency, whatever symbol the note was first written with
+    id: e.id, kind: e.kind, summary: e.kind === "payment_in" && e.payload?.amount && e.payload?.payer ? `${money(Number(e.payload.amount), e.payload.currency || "USD")} received from ${e.payload.payer}` : e.summary || "", brand: e.brand, creatorId: e.roster_creator_id, creatorName: e.roster_creator_id ? creator.get(e.roster_creator_id)?.name || null : null, occurred_at: e.occurred_at, url: e.evidence_url,
     payload: e.payload || {}, ownerName: e.owner_id ? person.get(e.owner_id)?.first || null : null,
     candidates: ((e.payload?.candidates as string[]) || []).map((id) => dealById.get(id)).filter(Boolean).map((d) => ({ id: d!.id, label: `${d!.brandShort} x ${d!.creatorFirst}${d!.rate ? `, ${money(d!.rate, d!.currency)}` : ""} (${STAGE_LABEL[d!.stage].toLowerCase()})` })),
   }));
@@ -159,7 +161,7 @@ export async function canEditDeal(me: CrmUser, dealId: string): Promise<{ deal: 
   return { deal, roster };
 }
 
-export type BookedLine = { id: string; brand: string; creatorId: string; creatorFirst: string; ownerId: string | null; rate: number | null; commission: number | null; currency: string; bookedAt: string | null; bookedMonth: string | null; mine: boolean };
+export type BookedLine = { id: string; brand: string; creatorId: string; creatorFirst: string; ownerId: string | null; rate: number | null; commission: number | null; currency: string; bookedAt: string | null; bookedMonth: string | null; projectMonth: string | null; stage: Stage; source: string | null; createdAt: string; mine: boolean };
 /**
  * Every deal on the house books that counts as booked, org-wide, for the leaderboard. Everyone on the team sees the
  * totals; the brand and creator on a line are only filled in for deals the viewer could open anyway.
@@ -167,19 +169,44 @@ export type BookedLine = { id: string; brand: string; creatorId: string; creator
 export async function loadBooked(me: CrmUser, creators: CreatorLite[]): Promise<BookedLine[]> {
   const sb = supabaseAdmin();
   const since = new Date(Date.now() - 400 * 864e5).toISOString();
-  const { data } = await sb.from("projects").select("id,brand,roster_creator_id,owner_id,brand_rate,commission,currency,booked_at,booked_month,status,live_at,invoice_sent_at,brand_paid_at,paid_at,ledger_status,lost_reason,created_at")
-    .eq("org_id", me.orgId).or(`booked_at.gte."${since}",booked_month.gte."${since.slice(0, 10)}"`).limit(3000);
+  const { data } = await sb.from("projects").select("id,brand,roster_creator_id,owner_id,brand_rate,commission,currency,booked_at,booked_month,project_month,source,status,live_at,invoice_sent_at,brand_paid_at,paid_at,ledger_status,lost_reason,created_at")
+    .eq("org_id", me.orgId).or(`booked_at.gte."${since}",booked_month.gte."${since.slice(0, 10)}",status.in.(confirmed,in_production),and(source.in.(inbox,manual),created_at.gte."${since}")`).limit(3000);
   const c = new Map(creators.map((x) => [x.id, x]));
-  return (data || []).filter((d) => { const st = dealStage(d); return st !== "lost" && st !== "negotiating"; }).map((d) => {
+  return (data || []).map((d) => ({ d, st: dealStage(d) as Stage })).filter(({ st }) => st !== "lost" && st !== "negotiating").map(({ d, st }) => {
     const mine = me.admin || d.owner_id === me.id || c.get(d.roster_creator_id)?.managerId === me.id;
-    return { id: d.id, brand: mine ? brandCore(d.brand) : "", creatorId: d.roster_creator_id, creatorFirst: mine ? c.get(d.roster_creator_id)?.first || "" : "", ownerId: d.owner_id, rate: num(d.brand_rate), commission: num(d.commission), currency: d.currency || "USD", bookedAt: d.booked_at, bookedMonth: d.booked_month, mine };
+    return { id: d.id, brand: mine ? brandCore(d.brand) : "", creatorId: d.roster_creator_id, creatorFirst: mine ? c.get(d.roster_creator_id)?.first || "" : "", ownerId: d.owner_id, rate: num(d.brand_rate), commission: num(d.commission), currency: d.currency || "USD", bookedAt: d.booked_at, bookedMonth: d.booked_month, projectMonth: d.project_month, stage: st, source: d.source, createdAt: d.created_at, mine };
   });
 }
-/** The month a deal was booked in: the Brand Deal Tracker's banner when there is one, else the day it was booked. */
-export const bookedMonthOf = (d: { bookedMonth?: string | null; bookedAt?: string | null; booked_month?: string | null; booked_at?: string | null }, tz: string): string | null => {
-  const m = d.bookedMonth ?? d.booked_month; const at = d.bookedAt ?? d.booked_at;
-  return m ? m.slice(0, 7) : at ? localDate(new Date(at), tz).slice(0, 7) : null;
+/** The first month signing dates were kept ("2026-12"). From then on a deal only counts once its contract is signed. */
+export const signedFrom = (me: CrmUser): string => { const v = String(me.settings.signed_from || ""); return /^\d{4}-\d{2}/.test(v) ? v.slice(0, 7) : "2026-12"; };
+type Bookable = { bookedMonth?: string | null; bookedAt?: string | null; booked_month?: string | null; booked_at?: string | null };
+/**
+ * The month a deal counts in. From `signedFrom` on, that's the month its contract was signed. Signing dates weren't
+ * kept before then, so earlier months stay as the team filed them in the Brand Deal Tracker.
+ */
+export const bookedMonthOf = (d: Bookable, me: CrmUser): string | null => {
+  const from = signedFrom(me);
+  const at = d.bookedAt ?? d.booked_at; const signed = at ? localDate(new Date(at), me.tz).slice(0, 7) : null;
+  const filed = (d.bookedMonth ?? d.booked_month)?.slice(0, 7) || null;
+  if (signed && signed >= from) return signed;
+  if (filed && filed < from) return filed;
+  return filed && signed ? signed : null;      // filed since then, but signed just before it
 };
+/** Booked in the trackers or on the board, but there's no signing date, so it isn't counted anywhere yet. */
+export function awaitingContract(b: Pick<BookedLine, "bookedAt" | "bookedMonth" | "projectMonth" | "stage" | "source" | "createdAt">, me: CrmUser): boolean {
+  if (b.bookedAt || b.stage === "lost" || b.stage === "negotiating") return false;
+  const from = signedFrom(me);
+  if (b.bookedMonth) return b.bookedMonth.slice(0, 7) >= from;                       // filed in the Brand Deal Tracker since then
+  if ((b.source === "inbox" || b.source === "manual") && localDate(new Date(b.createdAt), me.tz).slice(0, 7) >= from) return true;      // added here since then
+  return (b.stage === "booked" || b.stage === "production") && (b.projectMonth || "").slice(0, 7) >= from;      // a creator's own tracker has it coming up
+}
+/** Canadian dollars per US dollar: the Bank of Canada's daily rate as the worker last fetched it. */
+export const usdCad = (me: CrmUser): { rate: number; day: string | null } => { const r = Number(me.settings.usdcad?.rate); return r > 1 && r < 2 ? { rate: r, day: me.settings.usdcad?.day || null } : { rate: 1.4, day: null }; };
+/** A list of amounts as one figure in each currency, converting the other one across. */
+export function inBoth(list: { amount: number | null; currency: string }[], rate: number): { usd: number; cad: number } {
+  const usd = list.filter((x) => x.currency !== "CAD").reduce((t, x) => t + (x.amount || 0), 0), cad = list.filter((x) => x.currency === "CAD").reduce((t, x) => t + (x.amount || 0), 0);
+  return { usd: Math.round(usd + cad / rate), cad: Math.round(cad + usd * rate) };
+}
 /** "$46,100" or "$46,100 + CA$3,000": currencies are never added together. */
 export function sums(list: { amount: number | null; currency: string }[]): string {
   const usd = list.filter((x) => x.currency !== "CAD").reduce((s, x) => s + (x.amount || 0), 0), cad = list.filter((x) => x.currency === "CAD").reduce((s, x) => s + (x.amount || 0), 0);

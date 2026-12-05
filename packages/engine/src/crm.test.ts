@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   dealStage, offBooks, ledgerStage, brandCore, brandSimilarity, parseMoney, parseNetTerms, parseSheetDate, monthsIn, monthNear, matchCreator,
-  parseBookings, parseLedger, facetScore, brandLoose, linkRows, mergeFromSource, unquote, parseOffer, acceptanceSignal, parseWise, parseIcs,
+  parseBookings, parseLedger, facetScore, brandLoose, linkRows, esignSignal, isEsignSender, isDealPaperwork, isContractFile, contractSigned, brandInText, dealForContract, mergeFromSource, unquote, parseOffer, acceptanceSignal, parseWise, parseIcs,
   occurrences, weekStart, eventEffect, dealForEvent, parseProjectTracker, localDate, findCreators, subjectBrand, cleanSubject, isOfferSubject, computeNudges, parseInviteSubject, monthStart,
   type RosterLite, type NudgeDeal,
 } from "./crm";
@@ -434,6 +434,10 @@ describe("nudges", () => {
     expect(run([deal({ stage: "paid", brand_paid_at: "2026-11-25" })], "2026-12-04")[0].kind).toBe("payout_due");
     expect(run([deal({ stage: "live", live_at: "2026-11-20" })], "2026-12-04")[0].kind).toBe("invoice_missing");
     expect(run([deal({ stage: "negotiating", last_activity_at: "2026-11-27T10:00:00Z" })], "2026-12-04")[0]).toMatchObject({ kind: "stalled", title: "Kroger x Jimmy has been quiet for 7 days" });
+    // once there's a yes, the thing to chase is the contract: it isn't booked until that's signed
+    expect(run([deal({ stage: "negotiating", last_activity_at: "2026-11-27T10:00:00Z", accepted_at: "2026-11-27T10:00:00Z" })], "2026-12-04")).toMatchObject([{ kind: "contract_wait", title: "Kroger x Jimmy was agreed Nov 27 and the contract isn't signed", severity: 2 }]);
+    expect(run([deal({ stage: "negotiating", accepted_at: "2026-12-03T10:00:00Z" })], "2026-12-04")).toEqual([]);
+    expect(run([deal({ stage: "booked", accepted_at: "2026-11-01T10:00:00Z" })], "2026-12-04").filter((n) => n.kind === "contract_wait")).toEqual([]);
   });
   it("a creator with nothing next month, from the 15th, to their manager", () => {
     expect(run([], "2026-12-10")).toEqual([]);
@@ -454,10 +458,10 @@ describe("what an event does to a deal", () => {
     const e = eventEffect("offer", { rate: 6000, currency: "USD", deliverables: "1 Reel", usage: "30 days paid", exclusivity: "campaign term" }, null, o);
     expect(e.create).toMatchObject({ status: "negotiating", visible: false, brand_rate: 6000, fee: 4800, commission: 1200, deliverables: "1 Reel", usage: "Usage: 30 days paid Exclusivity: campaign term" });
   });
-  it("acceptance books it once and keeps tracker money", () => {
+  it("a yes is noted once and keeps tracker money; it doesn't book the deal", () => {
     const e = eventEffect("accepted", { rate: 6000 }, { status: "negotiating", brand_rate: 6500, fee: null }, o);
-    expect(e.patch).toEqual({ status: "confirmed", visible: true, booked_at: "2026-12-03T22:34:00Z", commission: 1200, fee: 4800 });
-    expect(eventEffect("booked", {}, { status: "in_production", booked_at: "2026-11-01T00:00:00Z" }, o).patch).toEqual({});
+    expect(e.patch).toEqual({ accepted_at: "2026-12-03T22:34:00Z", commission: 1200, fee: 4800 });
+    expect(eventEffect("booked", {}, { status: "in_production", accepted_at: "2026-11-01T00:00:00Z" }, o).patch).toEqual({});
   });
   it("invoice, payment, payout move forward only", () => {
     expect(eventEffect("invoice", { net_terms: 45 }, { status: "delivered" }, o).patch).toEqual({ invoice_sent_at: "2026-12-03", net_terms: 45, payment_due_at: "2027-01-17", status: "invoiced" });
@@ -502,3 +506,105 @@ describe("a creator's project tracker", () => {
     expect(out[3]).toMatchObject({ projectMonth: "2026-01-01", title: "January 2026" });
   });
 });
+
+describe("a deal is booked when its contract is signed", () => {
+  it("e-signature emails: only 'everyone has signed' counts", () => {
+    expect(isEsignSender("dse_na3@docusign.net")).toBe(true);
+    expect(isEsignSender("esignature-noreply@google.com")).toBe(true);
+    expect(isEsignSender("noreply@mail.hellosign.com")).toBe(true);
+    expect(isEsignSender("rep@brand.test")).toBe(false);
+    expect(esignSignal('Completed: "Jimmy Johnson_Kroger Influencer Contract.docx (1)"')).toEqual({ done: true, doc: "Jimmy Johnson_Kroger Influencer Contract" });
+    expect(esignSignal('Completed: You\'re copied on "Jimmy Johnson_Kroger Influencer Contract.docx (1)"')).toEqual({ done: true, doc: "Jimmy Johnson_Kroger Influencer Contract" });
+    expect(esignSignal("Completed: Complete with Docusign: @jimmyeverydayy _ OI X Quigley Simpson X Jakks Toys Disney Princess Col...").done).toBe(true);
+    expect(esignSignal("Everyone has signed Jimmy Johnson x WterWipes / Blow Out Bail Out Campaign")).toEqual({ done: true, doc: "Jimmy Johnson x WterWipes / Blow Out Bail Out Campaign" });
+    const g = esignSignal('eSigned Document Ready: "[Rootfor Group - yoojinslife] Puma Paid Campaign Contract - Socially Powerful - Puma_Speedcat_Paid Campaign_V2.docx - 11/12/26, 11:28 AM.pdf"');
+    expect(g.done).toBe(true); expect(g.doc).toBe("[Rootfor Group - yoojinslife] Puma Paid Campaign Contract - Socially Powerful - Puma_Speedcat_Paid Campaign_V2");
+    for (const s of ["Reminder: Complete with Docusign: CardCampaign.PropsNDA", 'You signed: "Business NDA For Your Upcoming Visit"', 'Signature requested on "Influencer Agreement-Contract Victoria Romero"',
+      "Voided: Complete with Docusign: props_creator_nda.docx", "Complete with Docusign: Rootfor - Props NDA.docx", "Jenno Almasol sent you Tiana Michele - Meta x Viral Nation - Mutual NDA via PandaDoc",
+      'Expires in 1 day: "Tiana Michele - Meta x Viral Nation"', "Document review expired: 2026-09-14_Influencer Agreement_Saily Inc.", "Jessica Sagstetter has copied you on Jimmy Johnson_Kroger Influencer Contract.docx (1)."])
+      expect(esignSignal(s).done, s).toBe(false);
+  });
+  it("NDAs and the agency's own paperwork are not deals", () => {
+    expect(isDealPaperwork("Rootfor - Props NDA (PropsRedline) 11.16.2026 (2)")).toBe(false);
+    expect(isDealPaperwork("Creator Agreement Jimmy Drives")).toBe(false);
+    expect(isDealPaperwork("Tiana Michele - Meta x Viral Nation - Mutual Confidentiality and Non-Disclosure Agreement")).toBe(false);
+    expect(isDealPaperwork("thelawyerangela 2.0 - Quo Paid Usage Licensing Agreement")).toBe(true);
+    expect(isContractFile("UNIQLO Influencer Contract - AINSLEY WINTER OUTDOOR .docx.pdf")).toBe(true);
+    expect(isContractFile("UNIQLO Influencer Contract - AINSLEY WINTER OUTDOOR .docx (1).pdf")).toBe(true);
+    expect(isContractFile("26FW Winter Outdoor Campaign Brief (1).pdf")).toBe(false);
+    expect(isContractFile("Karli Le Clerc Compensation Addendum.pdf")).toBe(false);
+    expect(isContractFile("Invoice 0042 - Agreement ref.pdf")).toBe(false);
+    expect(isContractFile("contract.png")).toBe(false);
+  });
+  it("a contract by email is signed when our side sends the PDF back", () => {
+    const theirs = { at: "2026-12-04T18:43:02Z", ours: false, files: ["UNIQLO Influencer Contract - AINSLEY WINTER OUTDOOR .docx.pdf"], text: "See the contract attached!" };
+    const back = { at: "2026-12-04T19:43:33Z", ours: true, files: ["UNIQLO Influencer Contract - AINSLEY WINTER OUTDOOR .docx (1).pdf"], text: "Hi Giuliana, Uniqlo contract looks great! Ainsley is planning to shoot outside!" };
+    expect(contractSigned([back, theirs])).toEqual({ at: "2026-12-04T19:43:33Z", file: back.files[0], how: "returned" });
+    expect(contractSigned([theirs])).toBeNull();
+    // sending it back with changes is not signing it
+    expect(contractSigned([theirs, { ...back, text: "Thanks! A few edits attached before we sign, mainly on usage." }])).toBeNull();
+    expect(contractSigned([theirs, { ...back, files: ["UNIQLO Influencer Contract redline.docx"], text: "Our redlines attached." }])).toBeNull();
+    // then the clean copy goes back
+    expect(contractSigned([theirs, { ...back, text: "A few edits attached." }, { at: "2026-12-05T10:00:00Z", ours: false, files: ["UNIQLO Influencer Contract v2.pdf"], text: "Updated!" }, { at: "2026-12-05T12:00:00Z", ours: true, files: ["UNIQLO Influencer Contract v2 signed.pdf"], text: "All good, here you go." }])?.at).toBe("2026-12-05T12:00:00Z");
+    // the brand sending a new version after our comments is not a signature
+    expect(contractSigned([{ at: "2026-12-01T10:00:00Z", ours: true, files: ["Rootfor x Brand Agreement.docx"], text: "Our comments attached." }, { at: "2026-12-02T10:00:00Z", ours: false, files: ["Rootfor x Brand Agreement v2.pdf"], text: "Updated version for signature." }])).toBeNull();
+    // either side saying it's fully executed, with the PDF
+    expect(contractSigned([{ at: "2026-12-03T10:00:00Z", ours: false, files: ["Brand Agreement.pdf"], text: "Attached is the fully executed agreement for your records." }])?.how).toBe("executed");
+    // a brief or an invoice going back and forth is nothing
+    expect(contractSigned([{ ...theirs, files: ["Campaign Brief.pdf"] }, { ...back, files: ["Invoice 12.pdf"] }])).toBeNull();
+  });
+  it("finds the brand in a contract's name, and the right one of several deals", () => {
+    expect(brandInText("WaterWipes", "Jimmy Johnson x WterWipes / Blow Out Bail Out Campaign")).toBeGreaterThanOrEqual(0.7);
+    expect(brandInText("Kroger (Online Deal Days)", "Jimmy Johnson_Kroger Influencer Contract")).toBe(1);
+    expect(brandInText("Quo", "thelawyerangela 2.0 - Quo Paid Usage Licensing Agreement")).toBe(1);
+    expect(brandInText("Quo", "Request for a quote on usage")).toBe(0);
+    expect(brandInText("Uniqlo", "Puma Paid Campaign Contract")).toBe(0);
+    const deals = [
+      { id: "sep", brand: "Kroger", status: "invoiced", project_month: "2026-09-01", booked_at: null },
+      { id: "nov", brand: "Kroger", status: "confirmed", project_month: "2026-11-01", booked_at: null },
+      { id: "jul", brand: "Kroger", status: "paid", project_month: "2026-07-01", booked_at: null },
+      { id: "ww", brand: "WaterWipes", status: "invoiced", project_month: "2026-11-01", booked_at: null },
+    ];
+    const asOf = "2026-12-04T00:00:00Z";      // read back out of the mailbox weeks later
+    expect(dealForContract("Jimmy Johnson_Kroger Influencer Contract", "2026-11-06T15:00:00Z", deals, asOf)?.id).toBe("nov");
+    expect(dealForContract("Jimmy Johnson_Kroger Influencer Contract", "2026-09-02T15:00:00Z", deals, asOf)?.id).toBe("sep");
+    expect(dealForContract("Jimmy Johnson x WterWipes / Blow Out Bail Out Campaign", "2026-10-20T15:00:00Z", deals, asOf)?.id).toBe("ww");
+    expect(dealForContract("Hatch Sleep Agreement", "2026-11-06T15:00:00Z", deals, asOf)).toBeNull();
+    // the deal that already has its own contract is passed over for the one that doesn't
+    const dec = { id: "dec", brand: "Kroger", status: "confirmed", project_month: "2026-12-01", booked_at: null };
+    expect(dealForContract("Kroger contract", "2026-11-06T15:00:00Z", [{ ...deals[1], booked_at: "2026-10-01T00:00:00Z" }, dec], asOf)?.id).toBe("dec");
+    // and when the only deal with that brand is one another contract already dated, nothing fits: a person places it
+    expect(dealForContract("Kroger contract", "2026-11-06T15:00:00Z", [{ ...deals[1], booked_at: "2026-10-01T00:00:00Z" }], asOf)).toBeNull();
+    // the same signing seen twice (the e-signature email, then the PDF coming back) is still that deal
+    expect(dealForContract("Kroger contract", "2026-11-06T15:00:00Z", [{ ...deals[1], booked_at: "2026-11-05T20:00:00Z" }], asOf)?.id).toBe("nov");
+  });
+  it("doesn't hand a new contract to a deal that was already posted, invoiced or paid before the signing", () => {
+    const old = { id: "old", brand: "Uniqlo", status: "paid", project_month: "2026-11-01", booked_at: null, paid_at: "2026-11-10" };
+    const open = { id: "open", brand: "Uniqlo", status: "in_production", project_month: "2026-12-01", booked_at: null };
+    const now = "2026-12-04T20:00:00Z";
+    expect(dealForContract("UNIQLO Influencer Contract - AINSLEY WINTER OUTDOOR", "2026-12-04T19:43:33Z", [old, open], now)?.id).toBe("open");
+    expect(dealForContract("UNIQLO Influencer Contract - AINSLEY WINTER OUTDOOR", "2026-12-04T19:43:33Z", [old], now)).toBeNull();
+    // signed today: a deal the trackers show as long finished isn't it, even without dates to prove it
+    expect(dealForContract("UNIQLO Influencer Contract", "2026-12-04T19:43:33Z", [{ id: "done", brand: "Uniqlo", status: "paid", project_month: "2026-12-01", booked_at: null }], now)).toBeNull();
+    // read back out of an old thread months later, the same deal is fair game: it wasn't finished when it was signed
+    expect(dealForContract("UNIQLO Influencer Contract", "2026-08-20T19:43:33Z", [{ id: "done", brand: "Uniqlo", status: "paid", project_month: "2026-09-01", booked_at: null, paid_at: "2026-10-30" }], now)?.id).toBe("done");
+    // a contract signed two months after a deal's month belongs to some other deal
+    expect(dealForContract("UNIQLO Influencer Contract", "2026-12-04T19:43:33Z", [{ id: "oct", brand: "Uniqlo", status: "in_production", project_month: "2026-10-01", booked_at: null }], now)).toBeNull();
+  });
+  it("a yes keeps the deal in negotiating; the signed contract books it, dated that day", () => {
+    const o = { commissionRate: 0.2, at: "2026-12-03T22:34:00Z" };
+    expect(eventEffect("accepted", { rate: 6000 }, null, o).create).toMatchObject({ status: "negotiating", visible: false, accepted_at: o.at, brand_rate: 6000 });
+    const neg = { status: "negotiating", brand_rate: 6000 };
+    expect(eventEffect("accepted", {}, neg, o).patch).toEqual({ accepted_at: o.at });
+    const signed = eventEffect("signed", {}, { ...neg, accepted_at: o.at }, { commissionRate: 0.2, at: "2026-12-04T19:43:33Z" }).patch;
+    expect(signed).toMatchObject({ status: "confirmed", visible: true, booked_at: "2026-12-04T19:43:33Z" });
+    // already filed as booked in the tracker: the stage stands, the date becomes the signing date
+    expect(eventEffect("signed", {}, { status: "in_production", booked_at: null }, o).patch).toEqual({ booked_at: o.at });
+    // a date already on the deal stays: a later amendment, or a second copy of the same contract, isn't a new booking
+    expect(eventEffect("signed", {}, { status: "confirmed", booked_at: "2026-12-01T00:00:00Z" }, o).patch).toEqual({});
+    expect(eventEffect("signed", {}, { status: "confirmed", booked_at: "2026-12-05T00:00:00Z" }, o).patch).toEqual({});
+    // unless a person matches the contract to the deal themselves: then that contract's date is the one
+    expect(eventEffect("signed", {}, { status: "confirmed", booked_at: "2026-12-05T00:00:00Z" }, { ...o, replace: true }).patch).toEqual({ booked_at: o.at });
+  });
+});
+

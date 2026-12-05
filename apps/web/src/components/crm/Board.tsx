@@ -7,7 +7,7 @@ import { DealDrawer, NewDeal } from "./DealDrawer";
 
 export type Lcd = { week: { n: number; sum: string }; out: { sum: string; late: number }; owed: { sum: string; n: number }; month: { label: string; n: number; goal: number | null } };
 const EMPTY: Partial<Record<Stage, string>> = {
-  negotiating: "Offers you send land here on their own.", booked: "A creator's yes, or a row in the Brand Deal Tracker, books it.", production: "Booked deals move here as content gets made.",
+  negotiating: "Offers you send land here on their own.", booked: "A signed contract books a deal.", production: "Booked deals move here as content gets made.",
   live: "Posts the scanner finds, waiting on an invoice.", invoiced: "Nothing out with brands.", paid: "No payouts owed.", paid_out: "Finished deals collect here.", lost: "Nothing has fallen through.",
 };
 const tone = (d: DealView) => (d.flag?.tone === "late" ? 0 : d.flag?.tone === "soon" ? 1 : 2);
@@ -100,25 +100,35 @@ function Slip({ d, i, c, on, showOwner, onOpen }: { d: DealView; i: number; c: n
       {d.deliverables && <span className="slip-line">{d.deliverables}</span>}
       <span className="slip-total"><span>TOTAL</span><b>{d.rate != null ? money(d.rate, d.currency, true) : "to be set"}</b></span>
       <span className="slip-foot">
-        {d.stage === "lost" ? <span>{d.lost_reason === "Removed" ? "taken off the board" : d.lost_reason || "didn't happen"}</span> : d.flag?.tone === "late" ? <Stamp tone="late">{d.flag.text}</Stamp> : d.flag?.tone === "soon" ? <Stamp tone="soon">{d.flag.text}</Stamp> : d.stage === "paid_out" ? <Stamp tone="paid">paid</Stamp> : d.stage === "negotiating" ? <Stamp tone="blue">offer out</Stamp> : <span>{d.flag?.text || ""}</span>}
+        {d.stage === "lost" ? <span>{d.lost_reason === "Removed" ? "taken off the board" : d.lost_reason || "didn't happen"}</span> : d.flag?.tone === "late" ? <Stamp tone="late">{d.flag.text}</Stamp> : d.flag?.tone === "soon" ? <Stamp tone="soon">{d.flag.text}</Stamp> : d.stage === "paid_out" ? <Stamp tone="paid">paid</Stamp> : d.stage === "negotiating" ? <Stamp tone="blue">{d.accepted_at ? "said yes" : "offer out"}</Stamp> : d.uncounted ? <Stamp tone="soon">unsigned</Stamp> : <span>{d.flag?.text || ""}</span>}
         {showOwner && d.ownerName ? <span>{d.ownerName}</span> : null}
       </span>
     </button>
   );
 }
 
-/** Something the inbox reader found and won't decide alone: one tap to add it, one to wave it off. */
+/** Something the inbox reader found and won't decide alone: one tap to add or match it, one to wave it off. */
 function Draft({ e, creators, deals, onDone }: { e: PendingView; creators: CreatorLite[]; deals: DealView[]; onDone: (id: string) => void }) {
   const isMoney = e.kind === "payment_in" || e.kind === "payout";
-  const options = useMemo(() => {
-    if (!isMoney) return [];
-    const pool = e.kind === "payout" ? deals.filter((d) => (!e.creatorId || d.creatorId === e.creatorId) && !["paid_out", "lost", "negotiating"].includes(d.stage)) : deals.filter((d) => ["invoiced", "live", "production", "booked"].includes(d.stage));
-    const first = new Set(e.candidates.map((c) => c.id));
-    const rest = pool.filter((d) => !first.has(d.id)).sort((a, b) => a.brandShort.localeCompare(b.brandShort)).slice(0, 80).map((d) => ({ id: d.id, label: `${d.brandShort} x ${d.creatorFirst}${d.rate ? `, ${money(d.rate, d.currency)}` : ""}` }));
-    return [...e.candidates, ...rest];
-  }, [e, deals, isMoney]);
-  const [creatorId, setCreatorId] = useState(e.creatorId || ""); const [brand, setBrand] = useState(e.brand || ""); const [dealId, setDealId] = useState(e.candidates.length === 1 ? e.candidates[0].id : "");
+  const [creatorId, setCreatorId] = useState(e.creatorId || ""); const [brand, setBrand] = useState(e.brand || ""); const [dealId, setDealId] = useState(e.candidates.length === 1 && isMoney ? e.candidates[0].id : "");
   const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
+  // every deal it could be, likeliest first. Deals the trackers already show as paid are offered too: the money
+  // often lands after the payment tracker was updated, and then this is just the proof.
+  const groups = useMemo(() => {
+    const label = (d: DealView) => `${d.brandShort} x ${d.creatorFirst}${d.project_month ? `, ${monthName(d.project_month)}` : ""}${d.rate ? `, ${money(d.rate, d.currency)}` : ""} (${STAGE_LABEL[d.stage].toLowerCase()})`;
+    const amount = Number(e.payload?.amount) || 0; const near = (x: number | null) => x != null && amount > 0 && (Math.abs(x - amount) <= Math.max(5, amount * 0.015) || Math.abs(x * 1.13 - amount) <= 5 || Math.abs(x * 1.05 - amount) <= 5);
+    const taken = new Set<string>(); const out: { label: string; items: { id: string; label: string }[] }[] = [];
+    const add = (name: string, list: DealView[], cap = 200) => { const items = list.filter((d) => !taken.has(d.id)).slice(0, cap); items.forEach((d) => taken.add(d.id)); if (items.length) out.push({ label: name, items: items.map((d) => ({ id: d.id, label: label(d) })) }); };
+    const real = deals.filter((d) => d.stage !== "lost").sort((a, b) => a.brandShort.localeCompare(b.brandShort) || String(b.project_month || "").localeCompare(String(a.project_month || "")));
+    if (!isMoney) { add("Their deals", real.filter((d) => creatorId && d.creatorId === creatorId && d.stage !== "paid_out")); return out; }
+    const pool = e.kind === "payout" ? real.filter((d) => d.stage !== "negotiating" && (!e.creatorId || d.creatorId === e.creatorId)) : real.filter((d) => d.stage !== "negotiating");
+    const guesses = new Set(e.candidates.map((c) => c.id));
+    add("Best guesses", pool.filter((d) => guesses.has(d.id)));
+    add("Same amount", pool.filter((d) => near(e.kind === "payout" ? d.fee : d.rate)));
+    add(e.kind === "payout" ? "Not paid out yet" : "Waiting on payment", pool.filter((d) => (e.kind === "payout" ? d.stage !== "paid_out" : ["invoiced", "live", "production", "booked"].includes(d.stage))));
+    add("Already marked paid", pool.filter((d) => d.stage === "paid" || d.stage === "paid_out"), 300);
+    return out;
+  }, [e, deals, isMoney, creatorId]);
   async function send(action: "approve" | "dismiss") {
     setBusy(true); setErr("");
     const r = await fetch("/api/crm/review", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: e.id, action, creatorId: creatorId || undefined, brand: brand || undefined, dealId: dealId || undefined }) });
@@ -127,24 +137,30 @@ function Draft({ e, creators, deals, onDone }: { e: PendingView; creators: Creat
     if (!r.ok) { setErr(j.error || "That didn't go through. Try again."); return; }
     onDone(e.id);
   }
+  const stamp = isMoney ? (e.kind === "payout" ? "payout" : "payment in") : e.kind === "offer" ? "new offer" : e.kind === "signed" ? "contract signed" : "said yes";
+  const pick = (
+    <select value={dealId} onChange={(ev) => setDealId(ev.target.value)} aria-label={isMoney ? "Which deal is this money for" : "Which deal is this"}>
+      <option value="">{isMoney ? "Which deal is this for?" : "A new deal"}</option>
+      {groups.map((g) => <optgroup key={g.label} label={g.label}>{g.items.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</optgroup>)}
+    </select>
+  );
   return (
     <div className="slip slip-draft">
-      <Stamp tone="blue">{isMoney ? (e.kind === "payout" ? "payout" : "payment in") : e.kind === "offer" ? "new offer" : "booked"}</Stamp>
+      <Stamp tone="blue">{stamp}</Stamp>
       <p>{e.summary}</p>
       <div className="row">
-        {isMoney ? (
-          <select value={dealId} onChange={(ev) => setDealId(ev.target.value)} aria-label="Which deal is this money for"><option value="">Which deal is this for?</option>{options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</select>
-        ) : (
+        {isMoney ? pick : (
           <>
-            <select value={creatorId} onChange={(ev) => setCreatorId(ev.target.value)} aria-label="Creator"><option value="">Which creator?</option>{creators.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-            <input value={brand} onChange={(ev) => setBrand(ev.target.value)} placeholder="Brand" aria-label="Brand" />
+            <select value={creatorId} onChange={(ev) => { setCreatorId(ev.target.value); setDealId(""); }} aria-label="Creator"><option value="">Which creator?</option>{creators.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+            {groups.length > 0 && pick}
+            {!dealId && <input value={brand} onChange={(ev) => setBrand(ev.target.value)} placeholder="Brand" aria-label="Brand" />}
           </>
         )}
       </div>
       {err && <p style={{ color: "var(--red)", fontSize: 12 }}>{err}</p>}
       <div className="row">
         <button type="button" className="no" disabled={busy} onClick={() => send("dismiss")}>{isMoney ? "Skip it" : "Not a deal"}</button>
-        <button type="button" className="yes" disabled={busy || (isMoney ? !dealId : !creatorId || !brand.trim())} onClick={() => send("approve")}>{isMoney ? "Match it" : "Add it"}</button>
+        <button type="button" className="yes" disabled={busy || (isMoney ? !dealId : !dealId && (!creatorId || !brand.trim()))} onClick={() => send("approve")}>{isMoney || dealId ? "Match it" : "Add it"}</button>
       </div>
       {e.url && <a className="src" href={e.url} target="_blank" rel="noreferrer">Open the email</a>}
     </div>

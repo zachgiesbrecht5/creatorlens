@@ -3,7 +3,7 @@ export type Stage = "negotiating" | "booked" | "production" | "live" | "invoiced
 export const STAGES: Stage[] = ["negotiating", "booked", "production", "live", "invoiced", "paid", "paid_out"];
 export const STAGE_LABEL: Record<Stage, string> = { negotiating: "Negotiating", booked: "Booked", production: "In production", live: "Live", invoiced: "Invoiced", paid: "Brand paid", paid_out: "Paid out", lost: "Lost" };
 export const STAGE_HINT: Record<Stage, string> = {
-  negotiating: "An offer is out or numbers are moving", booked: "Agreed. Contract and brief on the way", production: "The creator is making it", live: "Posted. Invoice next",
+  negotiating: "An offer is out, or it's agreed and waiting on the contract", booked: "Contract signed. Brief and content next", production: "The creator is making it", live: "Posted. Invoice next",
   invoiced: "Waiting on the brand's payment", paid: "Brand paid. Creator payout owed", paid_out: "Creator paid. Done", lost: "Didn't happen",
 };
 
@@ -11,9 +11,11 @@ export type DealView = {
   id: string; brand: string; brandShort: string; domain: string | null; creatorId: string; creatorName: string; creatorFirst: string; avatar: string | null;
   ownerId: string | null; ownerName: string | null; stage: Stage; status: string; title: string | null; deliverables: string | null; usage: string | null; notes: string | null;
   due_at: string | null; go_live_at: string | null; live_at: string | null; live_url: string | null; rate: number | null; fee: number | null; commission: number | null; currency: string;
-  net_terms: number | null; invoice_sent_at: string | null; payment_due_at: string | null; brand_paid_at: string | null; paid_at: string | null; booked_at: string | null;
+  net_terms: number | null; invoice_sent_at: string | null; payment_due_at: string | null; brand_paid_at: string | null; paid_at: string | null; booked_at: string | null; accepted_at: string | null;
   booked_month: string | null; project_month: string | null; ledger_status: string | null; sources: string[]; thread_url: string | null; contact_email: string | null;
   flag: { tone: "late" | "soon" | "ok"; text: string } | null; created_at: string; last_activity_at: string | null; lost_reason: string | null; canEdit: boolean;
+  /** booked in the trackers or on the board, but with no signing date the leaderboard isn't counting it yet */
+  uncounted: boolean;
 };
 export type PendingView = {
   id: string; kind: string; summary: string; brand: string | null; creatorId: string | null; creatorName: string | null; occurred_at: string; url: string | null;
@@ -25,7 +27,7 @@ export type CreatorLite = { id: string; name: string; first: string; handle: str
 
 export function money(n: number | null | undefined, currency = "USD", cents = false): string {
   if (n == null || !isFinite(Number(n))) return "";
-  return `${currency === "CAD" ? "CA$" : "$"}${Number(n).toLocaleString("en-US", { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 })}`;
+  return `${({ CAD: "CA$", EUR: "€", GBP: "£", AUD: "A$" } as Record<string, string>)[currency] || "$"}${Number(n).toLocaleString("en-US", { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 })}`;
 }
 /** $12.4k / $1.2M for tight spaces. */
 export function moneyShort(n: number | null | undefined): string {

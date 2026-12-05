@@ -106,10 +106,13 @@ async function syncTrackers(ctx: Ctx, deals: Deal[], token: string) {
     const linkedBefore = deals.filter((d) => d.roster_creator_id === r.id && d.tracker_ref).length;
     const rows: SourceRow[] = parsed.map((t) => {
       const next = { brand: t.brand, title: t.title, deliverables: t.deliverables, status: t.status, due_at: t.due_at, go_live_at: t.go_live_at, fee: t.fee, brand_rate: t.brand_rate, notes: t.notes, project_month: t.projectMonth };
+      const cad = /\(\s*cad\s*\)/i.test(t.brand);      // "Knix (CAD)": this tracker has no currency column, so the brand cell is where it gets said
       return {
         key: t.key, rosterId: r.id, facet: { brand: t.brand, month: t.projectMonth, amount: t.brand_rate }, next, fill: ["brand", "project_month", "brand_rate"], allowCreate: true,
-        create: { ...next, visible: true, commission: t.brand_rate != null && t.fee != null && t.brand_rate >= t.fee ? +(t.brand_rate - t.fee).toFixed(2) : null },
+        create: { ...next, visible: true, ...(cad ? { currency: "CAD" } : {}), commission: t.brand_rate != null && t.fee != null && t.brand_rate >= t.fee ? +(t.brand_rate - t.fee).toFixed(2) : null },
         after: (d, s) => ({
+          // only while the deal's amount is this tracker's own number, and the payment tracker (which has a currency column) hasn't spoken
+          ...(cad && d.currency !== "CAD" && !d.ledger_ref && (d.brand_rate == null || Number(d.brand_rate) === Number(t.brand_rate)) ? { currency: "CAD" } : {}),
           // once it's in the creator's own tracker it belongs in their portal too
           ...(s.firstLink && !s.created && !d.visible && !["negotiating", "lost", "cancelled"].includes(d.status) ? { visible: true } : {}),
           ...(d.status === "paid" && !d.paid_at ? { paid_at: s.created ? d.due_at || ctx.today : ctx.today } : {}),
@@ -134,8 +137,7 @@ async function syncBookings(ctx: Ctx, deals: Deal[], token: string, unmatched: S
   const parsed = parseBookings(values, ctx.today);
   const initial = !ctx.settings.bookings_synced_at;
   const cutoff = addDays(ctx.today, -160).slice(0, 7) + "-01";      // only recent bookings can start a new deal; older ones just link
-  const now = new Date().toISOString(); const cr = ctx.commissionRate;
-  const recent = addDays(ctx.today, -35).slice(0, 7) + "-01";      // a row filed under this month's or last month's banner is a fresh booking
+  const cr = ctx.commissionRate;
   const rows: SourceRow[] = []; const allKeys = new Set<string>();
   for (const b of parsed) {
     const who = matchCreator(b.creatorName, ctx.roster);
@@ -146,11 +148,11 @@ async function syncBookings(ctx: Ctx, deals: Deal[], token: string, unmatched: S
     rows.push({
       key: b.key, rosterId: who.id, facet: { brand: b.brand, month: b.projectMonth, amount: b.rate, booked: b.bookedMonth }, next, fill: ["brand_rate", "currency", "commission", "project_month"], allowCreate: b.bookedMonth >= cutoff,
       // a deal that exists only in the team's own trackers stays out of the creator's portal until their project tracker has it
-      create: { brand: b.brand, title: b.projectMonth ? `${monthLabel(b.projectMonth, true)} ${b.projectMonth.slice(0, 4)}` : b.monthText || null, status: "confirmed", visible: false, ...next, fee: b.rate != null && commission != null ? +(b.rate - commission).toFixed(2) : null, booked_at: !initial && b.bookedMonth >= recent ? now : null },
-      // logging a deal under a bookings banner is the team saying it's booked
+      create: { brand: b.brand, title: b.projectMonth ? `${monthLabel(b.projectMonth, true)} ${b.projectMonth.slice(0, 4)}` : b.monthText || null, status: "confirmed", visible: false, ...next, fee: b.rate != null && commission != null ? +(b.rate - commission).toFixed(2) : null },
+      // filing a deal under a bookings banner is the team saying it's booked. The day it was booked is the day the
+      // contract was signed, which the contract reader fills in; the tracker has no date to give.
       after: (d, s) => ({
         ...(s.firstLink && dealStage(d) === "negotiating" ? { status: "confirmed", visible: true } : {}),
-        ...(s.firstLink && !s.created && !initial && !d.booked_at && b.bookedMonth >= recent ? { booked_at: now } : {}),
       }),
     });
   }

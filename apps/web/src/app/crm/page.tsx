@@ -20,7 +20,7 @@ export default async function DealsPage() {
     week: { n: week.length, sum: sums(week.map((d) => ({ amount: d.rate, currency: d.currency }))) },
     out: { sum: sums(out.map((d) => ({ amount: d.rate, currency: d.currency }))), late: out.filter((d) => d.flag?.tone === "late").length },
     owed: { n: owed.length, sum: sums(owed.map((d) => ({ amount: d.fee, currency: d.currency }))) },
-    month: { label: monthName(me.today, true), n: live.filter((d) => d.stage !== "negotiating" && bookedMonthOf(d, me.tz) === month).length, goal: Number(me.settings.goals?.[month]) || null },
+    month: { label: monthName(me.today, true), n: live.filter((d) => d.stage !== "negotiating" && bookedMonthOf(d, me) === month).length, goal: Number(me.settings.goals?.[month]) || null },
   };
   return (
     <>

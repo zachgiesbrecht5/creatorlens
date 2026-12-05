@@ -13,6 +13,7 @@ export function DealDrawer({ deal, others, people, admin, onClose, onChanged }: 
     brand: deal.brand, deliverables: deal.deliverables || "", usage: deal.usage || "", notes: deal.notes || "", due_at: deal.due_at || "", go_live_at: deal.go_live_at || "", live_at: deal.live_at || "", live_url: deal.live_url || "",
     invoice_sent_at: deal.invoice_sent_at || "", payment_due_at: deal.payment_due_at || "", net_terms: deal.net_terms == null ? "" : String(deal.net_terms), brand_paid_at: deal.brand_paid_at || "", paid_at: deal.paid_at || "",
     owner_id: deal.ownerId || "", currency: deal.currency, brand_rate: deal.rate == null ? "" : String(deal.rate), fee: deal.fee == null ? "" : String(deal.fee), commission: deal.commission == null ? "" : String(deal.commission),
+    contract_signed: deal.booked_at ? new Date(deal.booked_at).toLocaleDateString("en-CA") : "",
   }), [deal]);
   const [f, setF] = useState(start); useEffect(() => setF(start), [start]);
   const [stage, setStage] = useState<Stage>(deal.stage); useEffect(() => setStage(deal.stage), [deal.stage]);
@@ -91,6 +92,7 @@ export function DealDrawer({ deal, others, people, admin, onClose, onChanged }: 
 
         <div className="drawer-sec">
           <div className="fields">
+            <label className="wide">Contract signed<input type="date" value={f.contract_signed} onChange={set("contract_signed")} /><small>{deal.uncounted && !f.contract_signed ? "No signing date yet, so the leaderboard isn't counting this deal. It fills in when the signed contract comes through email, or type it here." : "The day this deal counts as booked. Filled in from the signed contract when it comes through email; type it if it was signed somewhere else."}</small></label>
             <label>Content due<input type="date" value={f.due_at} onChange={set("due_at")} /></label>
             <label>Planned to post<input type="date" value={f.go_live_at} onChange={set("go_live_at")} /></label>
             <label>Went live<input type="date" value={f.live_at} onChange={set("live_at")} /></label>
@@ -115,7 +117,7 @@ export function DealDrawer({ deal, others, people, admin, onClose, onChanged }: 
 
         <div className="drawer-sec">
           <h4>Where this came from</h4>
-          <div className="chips">{deal.sources.length ? deal.sources.map((s) => <span key={s} className="chip">{s}</span>) : <span className="chip">No source linked</span>}{deal.booked_at && <span className="chip">booked {day(deal.booked_at)}</span>}{deal.live_url && <a className="chip" href={deal.live_url} target="_blank" rel="noreferrer">the post</a>}{deal.thread_url && <a className="chip" href={deal.thread_url} target="_blank" rel="noreferrer">email thread</a>}</div>
+          <div className="chips">{deal.sources.length ? deal.sources.map((s) => <span key={s} className="chip">{s}</span>) : <span className="chip">No source linked</span>}{deal.accepted_at && !deal.booked_at && <span className="chip">said yes {day(deal.accepted_at)}</span>}{deal.booked_at && <span className="chip">contract signed {day(deal.booked_at)}</span>}{deal.live_url && <a className="chip" href={deal.live_url} target="_blank" rel="noreferrer">the post</a>}{deal.thread_url && <a className="chip" href={deal.thread_url} target="_blank" rel="noreferrer">email thread</a>}</div>
           {detail?.threads?.length ? <ul className="log" style={{ marginTop: 8 }}>{detail.threads.map((t) => <li key={t.thread_id}><time>{t.messages} msg</time><span>{t.url ? <a href={t.url} target="_blank" rel="noreferrer">{t.subject || "Thread"}</a> : t.subject}{t.counterpart ? ` (${t.counterpart})` : ""}</span></li>)}</ul> : null}
         </div>
 
@@ -150,13 +152,13 @@ export function DealDrawer({ deal, others, people, admin, onClose, onChanged }: 
 
 /** A deal typed in by hand, for the ones that never touch email. */
 export function NewDeal({ creators, onClose, onMade }: { creators: CreatorLite[]; onClose: () => void; onMade: (id: string) => void }) {
-  const [f, setF] = useState({ rosterCreatorId: "", brand: "", stage: "negotiating", brand_rate: "", due_at: "", deliverables: "" });
+  const [f, setF] = useState({ rosterCreatorId: "", brand: "", stage: "negotiating", brand_rate: "", due_at: "", deliverables: "", contract_signed: "" });
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF((s) => ({ ...s, [k]: e.target.value }));
   useEffect(() => { const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; document.addEventListener("keydown", esc); return () => document.removeEventListener("keydown", esc); }, [onClose]);
   async function add() {
     setBusy(true); setMsg(null);
-    const r = await post({ ...f, brand_rate: f.brand_rate || undefined, due_at: f.due_at || undefined, deliverables: f.deliverables || undefined });
+    const r = await post({ ...f, brand_rate: f.brand_rate || undefined, due_at: f.due_at || undefined, deliverables: f.deliverables || undefined, contract_signed: f.contract_signed || undefined });
     setBusy(false);
     if (!r.ok) { setMsg(r.error || "Couldn't add it. Try again."); return; }
     onMade(r.id);
@@ -174,6 +176,7 @@ export function NewDeal({ creators, onClose, onMade }: { creators: CreatorLite[]
             <label>Where it stands<select value={f.stage} onChange={set("stage")}><option value="negotiating">Negotiating</option><option value="booked">Booked</option><option value="production">In production</option></select></label>
             <label>Brand pays<input className="n" inputMode="decimal" value={f.brand_rate} onChange={set("brand_rate")} placeholder="6000" /></label>
             <label>Content due<input type="date" value={f.due_at} onChange={set("due_at")} /></label>
+            <label>Contract signed<input type="date" value={f.contract_signed} onChange={set("contract_signed")} /></label>
             <label className="wide">Deliverables<textarea value={f.deliverables} onChange={set("deliverables")} /></label>
           </div>
         </div>

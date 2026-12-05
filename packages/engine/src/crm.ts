@@ -636,7 +636,7 @@ export function parseInviteSubject(subject: unknown): { verb: string; title: str
 export type NudgeDeal = {
   id: string; brand: string; roster_creator_id: string; owner_id: string | null; stage: Stage; due_at: string | null; go_live_at: string | null;
   live_at: string | null; invoice_sent_at: string | null; net_terms: number | null; payment_due_at: string | null; brand_paid_at: string | null;
-  project_month: string | null; last_activity_at: string | null; created_at: string; ledger_status: string | null; fee: number | null;
+  project_month: string | null; last_activity_at: string | null; created_at: string; ledger_status: string | null; fee: number | null; accepted_at?: string | null;
 };
 export type NudgeCreator = { id: string; name: string; manager_id: string | null; active: boolean };
 export type NudgeSpec = { user_id: string; kind: string; dedupe_key: string; project_id: string | null; roster_creator_id: string | null; title: string; detail: string | null; severity: 1 | 2 | 3 };
@@ -674,7 +674,12 @@ export function computeNudges(input: { deals: NudgeDeal[]; creators: NudgeCreato
     }
     if (d.stage === "live" && d.live_at && !d.invoice_sent_at && daysBetween(d.live_at, today) >= 7 && daysBetween(d.live_at, today) <= 90)
       out.push({ ...base, kind: "invoice_missing", dedupe_key: `invoice_missing:${d.id}`, title: `${brand} x ${name} went live ${short(d.live_at)} with no invoice yet`, detail: `${plural(daysBetween(d.live_at, today), "day")} since it posted`, severity: 2 });
-    if (d.stage === "negotiating") {
+    const yes = d.stage === "negotiating" ? (d.accepted_at || "").slice(0, 10) : "";
+    if (yes) {
+      // agreed in words, but it isn't booked until the contract is signed: chase the paperwork, not the conversation
+      const waited = daysBetween(yes, today);
+      if (waited >= 4 && waited <= 60) out.push({ ...base, kind: "contract_wait", dedupe_key: `contract_wait:${d.id}`, title: `${brand} x ${name} was agreed ${short(yes)} and the contract isn't signed`, detail: `${plural(waited, "day")} since the yes. It counts as booked the day it's signed`, severity: waited >= 10 ? 3 : 2 });
+    } else if (d.stage === "negotiating") {
       const last = (d.last_activity_at || d.created_at || "").slice(0, 10);
       const quiet = last ? daysBetween(last, today) : 0;
       if (quiet >= 5 && quiet <= 45) out.push({ ...base, kind: "stalled", dedupe_key: `stalled:${d.id}`, title: `${brand} x ${name} has been quiet for ${plural(quiet, "day")}`, detail: "No email either way since " + short(last), severity: quiet >= 10 ? 2 : 1 });
@@ -695,14 +700,15 @@ export function computeNudges(input: { deals: NudgeDeal[]; creators: NudgeCreato
 }
 
 // ── what an event does to a deal ──────────────────────────────────────────
-export type CrmEventKind = "offer" | "accepted" | "booked" | "dates" | "content" | "live" | "invoice" | "payment_in" | "payout" | "lost";
+/** "accepted" and "booked" are a yes in words; "signed" is the contract coming back signed, which is what books a deal. */
+export type CrmEventKind = "offer" | "accepted" | "booked" | "signed" | "dates" | "content" | "live" | "invoice" | "payment_in" | "payout" | "lost";
 export type EventPayload = {
   brand?: string | null; rate?: number | null; currency?: string | null; deliverables?: string | null; usage?: string | null; exclusivity?: string | null;
   timeline?: string | null; due?: string | null; live?: string | null; live_url?: string | null; net_terms?: number | null; amount?: number | null;
   reason?: string | null; contact_name?: string | null; contact_email?: string | null; [k: string]: unknown;
 };
 export type DealRow = DealLike & {
-  booked_at?: string | null; brand_rate?: number | null; fee?: number | null; commission?: number | null; deliverables?: string | null; usage?: string | null;
+  booked_at?: string | null; accepted_at?: string | null; brand_rate?: number | null; fee?: number | null; commission?: number | null; deliverables?: string | null; usage?: string | null;
   due_at?: string | null; go_live_at?: string | null; net_terms?: number | null; payment_due_at?: string | null; notes?: string | null; currency?: string | null;
   contact_name?: string | null; contact_email?: string | null; live_url?: string | null;
 };
@@ -711,7 +717,7 @@ const blank = (v: unknown) => v == null || v === "";
  * The fields an event writes. With no deal yet, `create` is the new deal. Money and scope from an email only fill blanks
  * (the trackers and hand edits win); dates and status moves are written, and a status never moves backwards.
  */
-export function eventEffect(kind: CrmEventKind, p: EventPayload, deal: DealRow | null, o: { commissionRate: number; at: string }): { patch: Record<string, unknown>; create: Record<string, unknown> | null } {
+export function eventEffect(kind: CrmEventKind, p: EventPayload, deal: DealRow | null, o: { commissionRate: number; at: string; replace?: boolean }): { patch: Record<string, unknown>; create: Record<string, unknown> | null } {
   const day = o.at.slice(0, 10);
   const rate = p.rate != null && p.rate > 0 ? Number(p.rate) : null;
   const scope: Record<string, unknown> = {};
@@ -731,7 +737,9 @@ export function eventEffect(kind: CrmEventKind, p: EventPayload, deal: DealRow |
 
   if (!deal) {
     if (kind === "offer") return { patch: {}, create: { ...scope, status: "negotiating", visible: false } };
-    if (kind === "accepted" || kind === "booked") return { patch: {}, create: { ...scope, status: "confirmed", visible: true, booked_at: o.at } };
+    // a yes isn't a booking: the deal waits in negotiating, marked as agreed, until the contract is signed
+    if (kind === "accepted" || kind === "booked") return { patch: {}, create: { ...scope, status: "negotiating", visible: false, accepted_at: o.at } };
+    if (kind === "signed") return { patch: {}, create: { ...scope, status: "confirmed", visible: true, booked_at: o.at } };
     return { patch: {}, create: null };
   }
   const patch: Record<string, unknown> = {};
@@ -740,8 +748,14 @@ export function eventEffect(kind: CrmEventKind, p: EventPayload, deal: DealRow |
     case "accepted":
     case "booked":
       Object.assign(patch, fill(scope));
-      if (cur === "negotiating" || cur === "lost") { patch.status = "confirmed"; patch.visible = true; }
-      if (!deal.booked_at) patch.booked_at = o.at;
+      if (!deal.accepted_at) patch.accepted_at = o.at;
+      break;
+    case "signed":
+      // the contract is signed: this is the booking, dated the day it happened. A date already on the deal stays
+      // (a later amendment isn't a new booking) unless a person says this is the contract that counts.
+      Object.assign(patch, fill(scope));
+      if (cur === "negotiating" || (cur === "lost" && !offBooks(deal))) { patch.status = "confirmed"; patch.visible = true; }
+      if (!deal.booked_at || (o.replace && deal.booked_at !== o.at)) patch.booked_at = o.at;
       break;
     case "dates": if (p.due) patch.due_at = p.due; if (p.live) patch.go_live_at = p.live; break;
     case "content": if (cur === "booked") patch.status = "in_production"; break;
@@ -768,7 +782,7 @@ export function eventEffect(kind: CrmEventKind, p: EventPayload, deal: DealRow |
 /** Which of a creator's deals an inbox event is about: same brand, in a stage the event makes sense for, newest first. */
 export function dealForEvent<T extends DealLike & { id: string; brand: string; created_at?: string | null }>(kind: CrmEventKind, brand: string, deals: T[]): T | null {
   const want: Record<CrmEventKind, Stage[]> = {
-    offer: ["negotiating", "booked"], accepted: ["negotiating", "booked"], booked: ["negotiating", "booked"], dates: ["booked", "production", "negotiating"],
+    offer: ["negotiating", "booked"], accepted: ["negotiating", "booked"], booked: ["negotiating", "booked"], signed: ["negotiating", "booked", "production", "live"], dates: ["booked", "production", "negotiating"],
     content: ["production", "booked"], live: ["production", "booked"], invoice: ["live", "production", "booked", "invoiced"], payment_in: ["invoiced", "live"],
     payout: ["paid", "invoiced", "live"], lost: ["negotiating", "booked"],
   };
@@ -778,10 +792,94 @@ export function dealForEvent<T extends DealLike & { id: string; brand: string; c
   return c[0]?.d || null;
 }
 
+// ── contracts: a deal is booked the day its contract is signed ────────────
+const ESIGN_FROM = /@([a-z0-9-]+\.)*(docusign\.(net|com)|adobesign\.com|echosign\.com|hellosign\.com|dropboxsign\.com|pandadoc\.(net|com)|signnow\.com|signwell\.com|eversign\.com|rightsignature\.com|boldsign\.com|zohosign\.com)$|^esignature-noreply@google\.com$/i;
+/** Mail from an e-signature service (DocuSign, Adobe Sign, Dropbox Sign, PandaDoc, Google eSignature, …). */
+export const isEsignSender = (email: unknown) => ESIGN_FROM.test(String(email ?? "").trim());
+/** Paperwork that gets signed but isn't a brand deal: NDAs, tax forms, a creator's own agreement with the agency. */
+const NOT_A_DEAL = /\b(nda|non[- ]?disclosure|confidentiality|w-?9|w-?8(ben)?|tax form|creator agreement|management agreement|representation agreement|talent (management|representation)|compensation addendum|employment|contractor agreement|lease|rental|waiver|vendor (form|setup|onboarding))\b/i;
+export const isDealPaperwork = (name: unknown) => !NOT_A_DEAL.test(String(name ?? "").replace(/[_]+/g, " "));
+/**
+ * What an e-signature email says happened. `done` only when every party has signed ("Completed: …", "Everyone has
+ * signed …", "eSigned Document Ready: …"); reminders, requests, voids and "you signed" are not that.
+ */
+export function esignSignal(subject: unknown): { done: boolean; doc: string } {
+  const s = cleanSubject(subject);
+  const strip = (t: string) => t.replace(/^["“'\s]+|["”'\s]+$/g, "").replace(/\s*-\s*\d{1,2}\/\d{1,2}\/\d{2,4},?\s*\d{1,2}:\d{2}\s*(am|pm)?(\.pdf)?$/i, "").replace(/\.(pdf|docx?)(\s*\(\d+\))?$/i, "").replace(/\.(pdf|docx?)$/i, "").trim();
+  const quoted = s.match(/["“]([^"”]{3,})["”]/)?.[1] || null;
+  if (/^(reminder|voided|declined|expired|expires|signature requested|please (sign|docusign|review)|complete with docusign|action required|document review|review and sign|you signed|viewed|waiting)\b/i.test(s) || /\b(sent you|has (viewed|declined|been (voided|sent))|requests? your signature|reminder to sign)\b/i.test(s)) return { done: false, doc: strip(quoted || s) };
+  const lead = s.match(/^(completed:\s*(you'?re copied on\s*)?(complete with docusign:\s*)?|esigned document ready:\s*|everyone has signed\s*|(final|fully)[- ](signed|executed)( copy)?( of)?:?\s*|document completed:?\s*)/i);
+  if (lead) return { done: true, doc: strip(quoted || s.slice(lead[0].length)) };
+  if (/\b(is signed and filed|has been (completed|signed by (all|everyone|both))|have all signed|completed by all)\b/i.test(s) || (quoted && /\bcompleted\b/i.test(s.replace(quoted, "")))) return { done: true, doc: strip(quoted || s.replace(/\s*(between .*)?(is signed and filed!?|has been (completed|signed by (all|everyone|both)( parties)?)).*$/i, "")) };
+  return { done: false, doc: strip(quoted || s) };
+}
+
+const CONTRACT_FILE = /(contract|agreement|\bsow\b|statement[ _-]of[ _-]work|insertion[ _-]order|\bio\b|addendum|amendment|\bmsa\b|term[ _-]?sheet|deal[ _-]?memo)/i;
+const NOT_CONTRACT_FILE = /(invoice|receipt|brief|media[ _-]?kit|rate[ _-]?card|deck|lookbook|guidelines|moodboard|report)/i;
+/** An attachment that is a deal's contract, going by its name. */
+export const isContractFile = (name: unknown) => { const n = String(name ?? "").trim().replace(/[_]+/g, " "); return /\.(pdf|docx?|pages)(\s*\(\d+\))?$/i.test(n.replace(/\s+/g, " ")) && CONTRACT_FILE.test(n) && !NOT_CONTRACT_FILE.test(n) && isDealPaperwork(n); };
+const REDLINE = /(red[- ]?lin|track(ed)?[- ]changes|mark[- ]?up|\b(a few|some|our|my|minor|small|a couple( of)?|following) (edits|changes|revisions|comments|notes|tweaks|adjustments|questions)\b|\b(edits|changes|revisions|comments) (attached|below|in the doc|in red|for (your )?review)|before (we|she|he|they|i) sign|prior to sign|(can|could|would) (we|you) (change|adjust|revise|remove|update|amend|add))/i;
+const EXECUTED = /(fully[- ]executed|counter[- ]?signed|executed (copy|contract|agreement|version)|signed (copy|contract|agreement|version)|attached is the signed|signed and attached|here(['’]s| is) the signed|please find the signed)/i;
+/** One message of a thread, as far as contracts go: when, whose side sent it, its attachment names, how it opens. */
+export type ContractMsg = { at: string; ours: boolean; files: string[]; text: string };
+/**
+ * The moment a contract came back signed in an email thread with a brand, or null if it hasn't yet.
+ * Brands send the contract; the team sends it back signed. So: the first time our side sends a contract PDF after
+ * theirs sent one, unless that message is about changes. Either side saying "fully executed" or "countersigned"
+ * with the PDF attached also counts.
+ */
+export function contractSigned(msgs: ContractMsg[]): { at: string; file: string; how: "returned" | "executed" } | null {
+  let theirs = false;
+  for (const m of [...msgs].sort((a, b) => a.at.localeCompare(b.at))) {
+    const files = m.files.filter(isContractFile); if (!files.length) continue;
+    const pdf = files.find((f) => /\.pdf(\s*\(\d+\))?$/i.test(f.trim()));
+    const head = m.text.slice(0, 600);
+    if (pdf && EXECUTED.test(head) && !REDLINE.test(head)) return { at: m.at, file: pdf, how: "executed" };
+    if (pdf && m.ours && theirs && !REDLINE.test(head)) return { at: m.at, file: pdf, how: "returned" };
+    if (!m.ours) theirs = true;
+  }
+  return null;
+}
+/** 0..1 that a brand is named somewhere in a subject, document title or file name. Tolerates one slip in longer names ("WterWipes"). */
+export function brandInText(brand: unknown, text: unknown): number {
+  const k = crmKey(brandCore(brand)), t = crmKey(text);
+  if (k.length < 3 || !t) return 0;
+  // a short name ("Quo", "UGG") has to stand as its own word, or it turns up inside other words
+  if (k.length <= 4) return stripAccents(String(text ?? "")).toLowerCase().split(/[^a-z0-9]+/).includes(k) ? 1 : 0;
+  if (t.includes(k)) return 1;
+  if (k.length >= 6) for (const len of [k.length - 1, k.length, k.length + 1]) for (let i = 0; i + len <= t.length; i++) if (t[i] === k[0] && editDistance(t.slice(i, i + len), k) <= 1) return 0.8;
+  const first = crmKey(String(brandCore(brand)).split(/\s+/)[0]);
+  return first.length >= 5 && first !== k && t.includes(first) ? 0.7 : 0;
+}
+/**
+ * Which of a creator's deals a signed contract is for. The brand has to be named in the contract, and the deal has to
+ * be one this signing could belong to: not posted, invoiced or paid before the contract was signed, not already
+ * carrying a different contract's date, and for a month near the signing. Of several, the closest month on or after
+ * the signing wins. Returns null when nothing fits; a person places those.
+ */
+export function dealForContract<T extends DealLike & { id: string; brand: string; booked_at?: string | null; project_month?: string | null; created_at?: string | null }>(text: string, signedAt: string, deals: T[], now: string = new Date().toISOString()): T | null {
+  const at = monthIndex(signedAt.slice(0, 7) + "-01"); const day = signedAt.slice(0, 10);
+  const fresh = daysBetween(day, now.slice(0, 10)) <= 21;      // signed just now: only a deal that's still open can be the one
+  const before = addDays(day, -14);
+  const c = deals.filter((d) => !offBooks(d)).map((d) => {
+    const fit = brandInText(d.brand, text); if (fit < 0.7) return null;
+    if ([d.live_at, d.invoice_sent_at, d.brand_paid_at, d.paid_at].some((x) => !!x && String(x).slice(0, 10) < before)) return null;
+    if (fresh && !["negotiating", "booked", "production", "live"].includes(dealStage(d))) return null;
+    // a deal dated by another signing is that contract's deal; the same signing seen twice (the e-signature, then the PDF) is fine
+    if (d.booked_at && Math.abs(new Date(d.booked_at).getTime() - new Date(signedAt).getTime()) > 36 * 3600e3) return null;
+    const m = d.project_month ? monthIndex(d.project_month) : d.created_at ? monthIndex(d.created_at.slice(0, 7) + "-01") : at;
+    const gap = m - at;
+    if (gap < -1 || gap > 8) return null;                       // signed long after, or long before, some other deal with this brand
+    return { d, fit, gap: gap < 0 ? 10 - gap : gap };
+  }).filter(Boolean) as { d: T; fit: number; gap: number }[];
+  c.sort((a, b) => b.fit - a.fit || a.gap - b.gap);
+  return c[0]?.d || null;
+}
+
 // ── formatting shared by the app and the pushes ───────────────────────────
 export function money(n: number | null | undefined, currency = "USD", cents = false): string {
   if (n == null || !isFinite(Number(n))) return "";
   const v = Number(n);
   const s = v.toLocaleString("en-US", { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
-  return `${currency === "CAD" ? "CA$" : "$"}${s}`;
+  return `${({ CAD: "CA$", EUR: "€", GBP: "£", AUD: "A$" } as Record<string, string>)[currency] || "$"}${s}`;
 }

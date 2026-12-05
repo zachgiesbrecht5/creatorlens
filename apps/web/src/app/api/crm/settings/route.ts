@@ -5,7 +5,7 @@ import { crmUser, mergeSettings } from "@/lib/crm";
 
 // GET                                                       anyone: their own phone alerts, and whether the team's are on
 // POST { goal: { month: "2026-12", deals: 20 } }            owners: the month's booking goal
-// POST { managerOf: { creatorId, userId } }                 owners: who looks after a creator
+// POST { managerOf: { creatorId, userId, everything? } }    owners: who represents a creator (everything: past deals too)
 // POST { alias: { name, creatorId | null } }                owners: a tracker name that matched nobody
 // POST { teamPush: true | false }                           owners: phone alerts for the whole team
 // POST { push: true | false } | { topic: "new" }            anyone: their own phone alerts
@@ -36,8 +36,14 @@ export async function POST(req: NextRequest) {
     if (!p || p.org_id !== me.orgId || p.role === "creator") return NextResponse.json({ error: "That person isn't on the team" }, { status: 400 });
     const { error } = await sb.from("roster_creators").update({ manager_id: p.id }).eq("id", String(b.managerOf.creatorId || "")).eq("user_id", me.ownerId);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    // deals still in flight follow the creator to their new manager; finished ones keep their credit
-    await sb.from("projects").update({ owner_id: p.id }).eq("roster_creator_id", String(b.managerOf.creatorId)).eq("org_id", me.orgId).is("booked_at", null).in("status", ["negotiating", "confirmed", "in_production"]);
+    // A hand-off: deals still in flight follow the creator to their new manager, finished ones keep their credit.
+    // A correction ("she has always represented them"): every deal moves.
+    let q = sb.from("projects").update({ owner_id: p.id }).eq("roster_creator_id", String(b.managerOf.creatorId)).eq("org_id", me.orgId);
+    if (!b.managerOf.everything) q = q.in("status", ["negotiating", "confirmed", "in_production"]);
+    const { error: e2 } = await q;
+    if (e2) return NextResponse.json({ error: e2.message }, { status: 500 });
+    // what needs doing for this creator now needs their new manager
+    await sb.from("crm_nudges").update({ user_id: p.id }).eq("org_id", me.orgId).eq("roster_creator_id", String(b.managerOf.creatorId)).eq("status", "open");
     return NextResponse.json({ ok: true });
   }
   // a name the trackers use that didn't match anyone: say who it is (or that it's nobody)

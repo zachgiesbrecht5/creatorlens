@@ -12,7 +12,7 @@ export async function syncNudges(ctx: Ctx, deals: Deal[]): Promise<{ open: numbe
   const { count: pending } = await ctx.sb.from("crm_events").select("id", { count: "exact", head: true }).eq("org_id", ctx.orgId).eq("status", "pending");
   const teamIds = new Set(ctx.team.map((t) => t.id));
   const specs = computeNudges({
-    deals: deals.map((d): NudgeDeal => ({ id: d.id, brand: d.brand, roster_creator_id: d.roster_creator_id, owner_id: d.owner_id, stage: dealStage(d), due_at: d.due_at, go_live_at: d.go_live_at, live_at: d.live_at, invoice_sent_at: d.invoice_sent_at, net_terms: d.net_terms, payment_due_at: d.payment_due_at, brand_paid_at: d.brand_paid_at, project_month: d.project_month, last_activity_at: d.last_activity_at, created_at: d.created_at, ledger_status: d.ledger_status, fee: d.fee })),
+    deals: deals.map((d): NudgeDeal => ({ id: d.id, brand: d.brand, roster_creator_id: d.roster_creator_id, owner_id: d.owner_id, stage: dealStage(d), due_at: d.due_at, go_live_at: d.go_live_at, live_at: d.live_at, invoice_sent_at: d.invoice_sent_at, net_terms: d.net_terms, payment_due_at: d.payment_due_at, brand_paid_at: d.brand_paid_at, project_month: d.project_month, last_activity_at: d.last_activity_at, created_at: d.created_at, ledger_status: d.ledger_status, fee: d.fee, accepted_at: d.accepted_at })),
     creators: ctx.roster.map((r) => ({ id: r.id, name: r.name, manager_id: r.manager_id, active: r.crm_status === "active" })),
     pendingApprovals: pending || 0, admins: ctx.team.filter((t) => t.admin).map((t) => t.id), fallbackOwner: ctx.ownerId,
   }, ctx.today).map((s) => (teamIds.has(s.user_id) ? s : { ...s, user_id: ctx.ownerId }));

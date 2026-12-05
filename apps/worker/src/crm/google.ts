@@ -58,6 +58,19 @@ export async function gmailMessage(token: string, id: string): Promise<any | nul
   const r = await gget(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=full`, token);
   return r.ok ? r.json() : null;
 }
+/**
+ * A whole thread, trimmed to what contract-spotting needs: who, when, the opening words and the attachment names.
+ * No bodies are downloaded.
+ */
+export async function gmailThread(token: string, id: string): Promise<any | null> {
+  const part = "filename,mimeType";
+  const fields = `id,messages(id,threadId,internalDate,labelIds,snippet,payload(headers(name,value),${part},parts(${part},parts(${part},parts(${part},parts(${part}))))))`;
+  const url = `https://gmail.googleapis.com/gmail/v1/users/me/threads/${id}?format=full`;
+  let r: Response;
+  try { r = await gget(`${url}&fields=${encodeURIComponent(fields)}`, token); }
+  catch (e) { if (!(e instanceof GmailError) || e.status !== 400) throw e; r = await gget(url, token); }      // the trimmed read was refused: take the whole thread instead
+  return r.ok ? r.json() : null;
+}
 export async function gmailAttachment(token: string, messageId: string, attachmentId: string): Promise<string | null> {
   const r = await gget(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${messageId}/attachments/${attachmentId}`, token);
   if (!r.ok) return null;
