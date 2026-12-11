@@ -119,8 +119,8 @@ export async function applyEvent(ctx: Ctx, deals: Deal[], a: {
   const canCreate = !!eff.create && !!a.rosterId && !!a.brand;
   if (canCreate && a.create) {
     if (!(await logEvent(ctx, { source: a.source, ref: a.ref, kind: a.kind, rosterId: a.rosterId, brand: a.brand, summary: a.summary, payload: a.payload, url: a.url, at: a.at, ownerId: a.ownerId }))) return "noop";
-    // a deal belongs to whoever represents the creator; the teammate on the email only stands in when nobody does
-    const rep = ctx.rosterById.get(a.rosterId!)?.manager_id || a.ownerId || null;
+    // a deal belongs to whoever is working it on email; the creator's manager only stands in when no teammate is on the thread
+    const rep = a.ownerId || ctx.rosterById.get(a.rosterId!)?.manager_id || null;
     const d = await createDeal(ctx, a.rosterId!, { ...eff.create, brand: a.brand, thread_id: a.threadId || null, last_activity_at: a.at, ...(rep ? { owner_id: rep } : {}) }, "inbox", a.threadId || a.ref);
     if (!d) return "noop";
     deals.push(d);
@@ -132,4 +132,29 @@ export async function applyEvent(ctx: Ctx, deals: Deal[], a: {
     return ok ? "pending" : "noop";
   }
   return "noop";
+}
+
+// Who is working each brand thread: the teammate on its first message (mail is read oldest first).
+// Keyed by deal, and by creator + brand for deals the thread is not linked to yet.
+export async function threadOwners(ctx: Ctx): Promise<{ byDeal: Map<string, string>; byKey: Map<string, string> }> {
+  const byDeal = new Map<string, string>(), byKey = new Map<string, string>();
+  const { data } = await ctx.sb.from("crm_threads").select("project_id,roster_creator_id,brand_key,owner_id,first_at").eq("org_id", ctx.orgId).not("owner_id", "is", null).order("first_at", { ascending: true }).limit(10000);
+  for (const t of data || []) {
+    if (t.project_id && !byDeal.has(t.project_id)) byDeal.set(t.project_id, t.owner_id);
+    const k = `${t.roster_creator_id}|${t.brand_key}`;
+    if (t.roster_creator_id && t.brand_key && !byKey.has(k)) byKey.set(k, t.owner_id);
+  }
+  return { byDeal, byKey };
+}
+
+// Credit follows the emails. Deals from the Brand Deal Tracker are left to its sync, where column K wins.
+export async function creditFromThreads(ctx: Ctx, deals: Deal[], crmKey: (s: string) => string): Promise<number> {
+  const own = await threadOwners(ctx); let moved = 0;
+  for (const d of deals) {
+    if ((d as any).bookings_ref || d.status === "lost") continue;
+    const who = own.byDeal.get(d.id) || own.byKey.get(`${d.roster_creator_id}|${crmKey(d.brand || "")}`);
+    if (who && who !== d.owner_id && (await patchDeal(ctx, d, { owner_id: who }))) { d.owner_id = who; moved++; }
+  }
+  if (moved) log("credit from threads", moved);
+  return moved;
 }
