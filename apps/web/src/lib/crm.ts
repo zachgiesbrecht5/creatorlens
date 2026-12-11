@@ -78,7 +78,8 @@ export async function loadCrm(me: CrmUser): Promise<CrmData> {
   const mine = (d: any) => me.admin || d.owner_id === me.id || creator.get(d.roster_creator_id)?.managerId === me.id;
 
   // a deal folded into another one is kept only so its tracker rows don't come back as a new deal; it's never shown
-  const visible = (rows || []).filter((d) => mine(d) && !/^merged\b/i.test(d.lost_reason || ""));
+  // former creators' deals count in the booked history but stay off the board
+  const visible = (rows || []).filter((d) => mine(d) && !/^merged\b/i.test(d.lost_reason || "") && creator.get(d.roster_creator_id)?.active !== false);
   const thread = (id: string | null) => (id && me.mailbox ? `https://mail.google.com/mail/?authuser=${encodeURIComponent(me.mailbox)}#all/${id}` : null);
   const deals: DealView[] = visible.map((d) => {
     const stage = dealStage(d) as Stage; const c = creator.get(d.roster_creator_id); const short = brandCore(d.brand);

@@ -6,11 +6,11 @@
 // Each field is merged three ways against what that sheet said last time, so edits made in the app or
 // by the inbox reader survive until someone changes that cell. Nothing is ever written back to a sheet.
 import {
-  crmKey, parseBookings, parseLedger, parseProjectTracker, matchCreator, linkRows, facetScore, mergeFromSource, ledgerStage, dealStage, offBooks, monthsIn, monthLabel, addDays, money, STAGES,
+  parseBookings, parseLedger, parseProjectTracker, matchCreator, linkRows, facetScore, mergeFromSource, ledgerStage, dealStage, offBooks, monthsIn, monthLabel, addDays, money, STAGES,
   type Facet,
 } from "@creatorlens/engine";
 import { googleToken, sheetTabs, sheetValues } from "./google";
-import { type Ctx, type Deal, patchDeal, createDeal, saveSettings, logEvent, log, threadOwners } from "./store";
+import { type Ctx, type Deal, patchDeal, createDeal, saveSettings, logEvent, log } from "./store";
 
 type Source = "tracker" | "bookings" | "ledger";
 type RefCol = "tracker_ref" | "bookings_ref" | "ledger_ref";
@@ -136,8 +136,9 @@ async function syncBookings(ctx: Ctx, deals: Deal[], token: string, unmatched: S
   const values = await sheetValues(token, id, tabs[0]); if (!values) return { error: "Could not read the Brand Deal Tracker" };
   const parsed = parseBookings(values, ctx.today);
   const initial = !ctx.settings.bookings_synced_at;
+  // only recent bookings can start a new deal; older ones just link. A former creator's rows all come in: they have no
+  // other deals to double up with, and their history belongs in the booked totals.
   const cutoff = addDays(ctx.today, -160).slice(0, 7) + "-01";
-  const own = await threadOwners(ctx);      // only recent bookings can start a new deal; older ones just link
   const cr = ctx.commissionRate;
   const rows: SourceRow[] = []; const allKeys = new Set<string>();
   // column K's name, matched to a teammate by first name
@@ -149,10 +150,9 @@ async function syncBookings(ctx: Ctx, deals: Deal[], token: string, unmatched: S
     allKeys.add(k2(who.id, b.key));
     const commission = b.commission != null && b.rate != null && b.commission <= b.rate * 0.5 ? b.commission : b.rate != null ? +(b.rate * cr).toFixed(2) : null;
     const next = { brand_rate: b.rate, currency: b.currency, booked_month: b.bookedMonth, commission, project_month: b.projectMonth };
-    // column K names who booked it; with K blank, whoever is working the brand's email thread gets the credit
-    const owner = creditTo(b.credit) || own.byKey.get(`${who.id}|${crmKey(b.brand)}`) || null;
+    const owner = creditTo(b.credit);
     rows.push({
-      key: b.key, rosterId: who.id, facet: { brand: b.brand, month: b.projectMonth, amount: b.rate, booked: b.bookedMonth }, next, fill: ["brand_rate", "currency", "commission", "project_month"], allowCreate: b.bookedMonth >= cutoff && !b.cancelled,
+      key: b.key, rosterId: who.id, facet: { brand: b.brand, month: b.projectMonth, amount: b.rate, booked: b.bookedMonth }, next, fill: ["brand_rate", "currency", "commission", "project_month"], allowCreate: (b.bookedMonth >= cutoff || ctx.rosterById.get(who.id)?.crm_status === "alumni") && !b.cancelled,
       // a deal that exists only in the team's own trackers stays out of the creator's portal until their project tracker has it
       create: { brand: b.brand, title: b.projectMonth ? `${monthLabel(b.projectMonth, true)} ${b.projectMonth.slice(0, 4)}` : b.monthText || null, status: "confirmed", visible: false, ...next, fee: b.rate != null && commission != null ? +(b.rate - commission).toFixed(2) : null, ...(owner ? { owner_id: owner } : {}) },
       // filing a deal under a bookings banner is the team saying it's booked. The day it was booked is the day the
@@ -160,7 +160,7 @@ async function syncBookings(ctx: Ctx, deals: Deal[], token: string, unmatched: S
       // column K gives the credit to whoever booked it; a cancelled note takes the deal off the books
       after: (d, s) => ({
         ...(s.firstLink && dealStage(d) === "negotiating" && !b.cancelled ? { status: "confirmed", visible: true } : {}),
-        ...((() => { const c = creditTo(b.credit) || own.byDeal.get(d.id) || owner; return c && d.owner_id !== c ? { owner_id: c } : {}; })()),
+        ...(owner && d.owner_id !== owner ? { owner_id: owner } : {}),
         ...(b.cancelled && d.status !== "lost" ? { status: "lost", lost_reason: "Cancelled in the Brand Deal Tracker" } : {}),
       }),
     });

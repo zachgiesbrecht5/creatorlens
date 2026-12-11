@@ -1,8 +1,7 @@
 // The CRM pass: trackers, mailbox, live posts, nudges, in that order, each on its own clock.
 // One worker holds a short lease while it runs, so a second replica never reads the same mail.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { loadCtx, loadDeals, saveSettings, log, creditFromThreads, type Ctx } from "./store";
-import { crmKey } from "@creatorlens/engine";
+import { loadCtx, loadDeals, saveSettings, log, type Ctx } from "./store";
 import { syncCrmSheets } from "./sheets";
 import { readMailbox, tidyThreads } from "./mail";
 import { readContracts } from "./contracts";
@@ -47,7 +46,6 @@ export async function runCrm(sb: SupabaseClient): Promise<void> {
       // a backlog (first run, or after downtime) is worked through a few windows at a time
       try { for (let i = 0; i < 6; i++) { const before = Number(ctx.settings.mail_cursor || 0); const n = await readMailbox(ctx, deals); changed = changed || n > 0; if (!n && Number(ctx.settings.mail_cursor || 0) === before) break; if (Date.now() - now > 8 * 60e3) break; } }
       catch (e: any) { log("mail failed", String(e?.message || e).slice(0, 200)); }
-      try { changed = (await creditFromThreads(ctx, deals, crmKey)) > 0 || changed; } catch (e: any) { log("credit failed", String(e?.message || e).slice(0, 200)); }
       // signed contracts are what book a deal. It runs after the main read (which files each thread under its creator),
       // and while it is catching up on older mail it takes a few windows per pass so Gmail's per-minute quota holds
       try { for (let i = 0; i < 3 && Date.now() - now < 6 * 60e3; i++) { const before = Number(ctx.settings.contracts_cursor || 0); changed = (await readContracts(ctx, deals)) > 0 || changed; if (Number(ctx.settings.contracts_cursor || 0) >= Date.now() - 2 * 864e5 || Number(ctx.settings.contracts_cursor || 0) === before) break; } }

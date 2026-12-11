@@ -32,7 +32,7 @@ export async function settlePending(ctx: Ctx, deals: Deal[]): Promise<number> {
     if (!waited || !STARTS_A_DEAL.includes(kind) || !(Number(p.rate) > 0)) continue;
     const eff = eventEffect(kind, p, null, { commissionRate: ctx.commissionRate, at });
     if (!eff.create) continue;
-    const rep = e.owner_id || ctx.rosterById.get(e.roster_creator_id)?.manager_id || null;
+    const rep = ctx.rosterById.get(e.roster_creator_id)?.manager_id || e.owner_id || null;
     const d = await createDeal(ctx, e.roster_creator_id, { ...eff.create, brand: e.brand, last_activity_at: at, ...(rep ? { owner_id: rep } : {}) }, "inbox", e.source_ref || e.id);
     if (!d) continue;
     deals.push(d);

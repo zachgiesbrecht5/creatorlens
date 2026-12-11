@@ -37,7 +37,7 @@ export default async function PlanPage() {
   const data = await loadCrm(me);
   const fx = usdCad(me).rate;
   const [booked, scores] = await Promise.all([loadBooked(me, data.creators), loadScores(me)]);
-  const n = await planNumbers(me, booked, fx);
+  const n = await planNumbers(me, booked, fx, new Set(data.creators.filter((c) => c.active).map((c) => c.id)));
   const { plan } = n; const t = plan.targetUsd;
   const month = me.today.slice(0, 7); const qm = quarterMonths(month);
   const { min, dow } = clock(me);
@@ -53,7 +53,9 @@ export default async function PlanPage() {
   const weekT = t / 52, monthT = t / 12, quarterT = t / 4;
   const commissionMonthT = monthT * Number(me.settings.commission_rate ?? 0.2) * fx;
   const behind = n.started ? n.pace - n.year : 0;
-  const gap = Math.max(0, Math.round((t - n.runRate) / 12));
+  // the gap is measured from today's roster: former creators' bookings won't repeat
+  const gap = Math.max(0, Math.round((t - n.runRateRoster) / 12));
+  const formerShare = n.runRate - n.runRateRoster;
   // the month's bookings, company-wide, so everyone on the team sees what's coming in
   const monthLines = booked.filter((b) => bookedMonthOf(b, me) === month).sort((a, b) => (b.rate || 0) - (a.rate || 0))
     .map((b) => ({ id: b.id, what: `${b.brand} x ${b.creatorFirst}`, amount: money(b.rate, b.currency), href: b.mine ? `/crm?deal=${b.id}` : null }));
@@ -69,7 +71,7 @@ export default async function PlanPage() {
           <p className="lb-sub">
             {n.started
               ? behind > 0 ? `${money(behind)} behind pace` : `On pace, ${money(-behind)} ahead`
-              : `Booking at ${money(n.runRate)} a year. ${gap ? `${money(gap)} more a month gets there.` : "That gets there."}`}
+              : `Booking at ${money(n.runRate)} a year${formerShare > 0 ? `, ${money(n.runRateRoster)} from today's roster` : ""}. ${gap ? `${money(gap)} more a month gets there.` : "That gets there."}`}
           </p>
         </div>
       </div>

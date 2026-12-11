@@ -24,13 +24,13 @@ export type PlanNumbers = {
   week: number; month: number; quarter: number; year: number;
   /** what the year should have booked by today, at an even pace */
   pace: number;
-  /** average of the last three full months, times twelve */
-  runRate: number;
+  /** average of the last three full months, times twelve: everyone, and only the creators on the roster today */
+  runRate: number; runRateRoster: number;
   pipeline: { usd: number; n: number };
   commissionWeekCad: number; commissionMonthCad: number;
 };
 
-export async function planNumbers(me: CrmUser, booked: BookedLine[], fx: number): Promise<PlanNumbers> {
+export async function planNumbers(me: CrmUser, booked: BookedLine[], fx: number, active?: Set<string>): Promise<PlanNumbers> {
   const plan = planSettings(me.settings);
   const usd = (l: BookedLine[]) => inBoth(l.map((b) => ({ amount: b.rate, currency: b.currency })), fx).usd;
   const month = me.today.slice(0, 7); const q = new Set(quarterMonths(month));
@@ -54,6 +54,7 @@ export async function planNumbers(me: CrmUser, booked: BookedLine[], fx: number)
     plan, started,
     week: usd(inWeek), month: usd(inMonth), quarter: usd(booked.filter((b) => q.has(bookedMonthOf(b, me) || ""))), year: started ? usd(inYear) : 0,
     pace: plan.targetUsd * share, runRate: Math.round((usd(booked.filter((b) => last3.has(bookedMonthOf(b, me) || ""))) / 3) * 12),
+    runRateRoster: Math.round((usd(booked.filter((b) => last3.has(bookedMonthOf(b, me) || "") && (!active || active.has(b.creatorId)))) / 3) * 12),
     pipeline: { usd: inBoth(open.map((d) => ({ amount: Number(d.brand_rate), currency: d.currency || "USD" })), fx).usd, n: open.length },
     commissionWeekCad: cut(inWeek), commissionMonthCad: cut(inMonth),
   };
