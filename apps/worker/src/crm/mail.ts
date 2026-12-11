@@ -271,6 +271,7 @@ For each email decide whether it moves a brand deal, and report at most one even
 - none: anything else (pitches, rate requests, scheduling, thanks, questions, newsletters, payment chatter).
 Be conservative: when unsure, none. Never invent a rate or a date; use null. Dates are YYYY-MM-DD. "rate" is the total the brand pays, as a number.
 If the brand matches one of the creator's open deals, use that deal's brand name exactly.
+"creator" is who the deal in THIS email is for. Go by what the email says, not the subject line: a thread that started about one creator often moves to another ("Trey is the creator we'd like to explore").
 
 ${block}
 
@@ -294,8 +295,15 @@ Reply ONLY with JSON: {"items":[{"n":1,"kind":"offer|booked|dates|content|live|i
     const isDate = (s: unknown) => (typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null);
     const payload: EventPayload = { brand, rate: typeof it.rate === "number" && it.rate > 0 ? it.rate : null, currency: it.currency === "CAD" ? "CAD" : it.currency === "USD" ? "USD" : null, deliverables: typeof it.deliverables === "string" ? it.deliverables.slice(0, 500) : null, due: isDate(it.due), live: isDate(it.live), live_url: typeof it.live_url === "string" && /^https?:\/\//.test(it.live_url) ? it.live_url.slice(0, 300) : null, net_terms: typeof it.net_terms === "number" ? it.net_terms : null, reason: typeof it.reason === "string" ? it.reason : null, contact_email: q.m.sent ? null : q.m.fromEmail, confidence: Number(it.confidence) };
     const who = first(ctx.rosterById.get(rosterId)?.name || "");
-    const r = await applyEvent(ctx, deals, { kind, payload, deal, rosterId, brand, ownerId: ownerOf(ctx, q.m), source: "gmail", ref: `gmail:${q.m.id}:${kind}`, summary: String(it.summary || `${brand} x ${who}: ${kind}`).slice(0, 300), url: q.m.url, at: q.m.at, create: false, threadId: q.m.threadId });
-    if (r === "applied" || r === "pending") moved++;
+    // a brand naming a price, or confirming at one, starts the deal (in negotiation) instead of waiting for a click
+    const starts = (kind === "offer" || kind === "booked") && !!payload.rate && Number(it.confidence || 0) >= 0.75;
+    const r = await applyEvent(ctx, deals, { kind, payload, deal, rosterId, brand, ownerId: ownerOf(ctx, q.m), source: "gmail", ref: `gmail:${q.m.id}:${kind}`, summary: String(it.summary || `${brand} x ${who}: ${kind}`).slice(0, 300), url: q.m.url, at: q.m.at, create: starts, threadId: q.m.threadId });
+    if (r === "applied" || r === "pending" || r === "created") moved++;
+    // the email said who it's about: file the thread under that creator, even if the subject names someone else
+    if (r !== "noop") {
+      const made = r === "created" ? deals.find((d) => d.thread_id === q.m.threadId && d.roster_creator_id === rosterId) : deal;
+      await ctx.sb.from("crm_threads").update({ roster_creator_id: rosterId, brand, brand_key: crmKey(brand), ...(made ? { project_id: made.id } : {}) }).eq("org_id", ctx.orgId).eq("thread_id", q.m.threadId);
+    }
   }
   return moved;
 }
@@ -388,7 +396,7 @@ export async function readMailbox(ctx: Ctx, deals: Deal[]): Promise<number> {
   const behind = now - end > 3600e3;
   if (!stopped) await saveSettings(ctx, {
     ...stamp, ...(caughtUp ? { mail_cursor: end } : {}),
-    mail_note: !client ? "Reading mail without the model (no API key): offers, payments and calls only." : budgetHit && pending.length ? (modelPaused() ? "Brand threads are waiting: the Anthropic API key is out of credit. Offers, payments and calls are still read." : "Brand threads are waiting on today's reading budget; offers, payments and calls are up to date.") : behind || left > 0 ? `Catching up: read through ${new Date(caughtUp ? end : cursor).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: ctx.tz })}` : null,
+    mail_note: !client ? "Reading mail without the model (no API key): offers, payments and calls only." : pending.length && done.size < pending.length ? (modelPaused() ? `${pending.length - done.size} brand emails are waiting: the Anthropic account is out of credit. Offers, payments and calls are still read.` : "Brand threads are waiting on today's reading budget; offers, payments and calls are up to date.") : behind || left > 0 ? `Catching up: read through ${new Date(caughtUp ? end : cursor).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: ctx.tz })}` : null,
   });
   const read = Object.values(tally).reduce((a, b) => a + b, 0);
   if (todo.length) log("mail", JSON.stringify({ window: [new Date(cursor).toISOString(), new Date(end).toISOString()], listed: ids.length, read, left, tally, moved, ...(stopped ? { stopped: true } : {}) }));

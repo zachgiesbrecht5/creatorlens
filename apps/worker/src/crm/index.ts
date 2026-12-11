@@ -5,6 +5,7 @@ import { loadCtx, loadDeals, saveSettings, log, type Ctx } from "./store";
 import { syncCrmSheets } from "./sheets";
 import { readMailbox, tidyThreads } from "./mail";
 import { readContracts } from "./contracts";
+import { settlePending } from "./settle";
 import { refreshFx } from "./fx";
 import { detectLive } from "./live";
 import { syncNudges } from "./nudges";
@@ -50,6 +51,8 @@ export async function runCrm(sb: SupabaseClient): Promise<void> {
       try { for (let i = 0; i < 3 && Date.now() - now < 6 * 60e3; i++) { const before = Number(ctx.settings.contracts_cursor || 0); changed = (await readContracts(ctx, deals)) > 0 || changed; if (Number(ctx.settings.contracts_cursor || 0) >= Date.now() - 2 * 864e5 || Number(ctx.settings.contracts_cursor || 0) === before) break; } }
       catch (e: any) { log("contracts failed", String(e?.message || e).slice(0, 200)); }
     }
+    // inbox events that were waiting on a deal: land them now that the tracker or a later email has added it
+    if (due.mail || due.sheets) { try { changed = (await settlePending(ctx, deals)) > 0 || changed; } catch (e: any) { log("settle failed", String(e?.message || e).slice(0, 200)); } }
     if (due.live) { last.live = now; try { changed = (await detectLive(ctx, deals)) > 0 || changed; } catch (e: any) { log("live failed", String(e?.message || e).slice(0, 200)); } }
     if (due.nudges || changed) { last.nudges = now; try { await syncNudges(ctx, deals); } catch (e: any) { log("nudges failed", String(e?.message || e).slice(0, 200)); } }
     await saveSettings(ctx, { lease_until: null, last_run_at: new Date().toISOString() });
