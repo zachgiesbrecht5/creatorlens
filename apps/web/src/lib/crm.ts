@@ -181,26 +181,33 @@ export async function loadBooked(me: CrmUser, creators: CreatorLite[]): Promise<
     return { id: d.id, brand: mine ? brandCore(d.brand) : "", creatorId: d.roster_creator_id, creatorFirst: mine ? c.get(d.roster_creator_id)?.first || "" : "", ownerId: d.owner_id, rate: num(d.brand_rate), commission: num(d.commission), currency: d.currency || "USD", bookedAt: d.booked_at, bookedMonth: d.booked_month, projectMonth: d.project_month, stage: st, source: d.source, createdAt: d.created_at, mine };
   });
 }
-/** The first month signing dates were kept ("2026-12"). From then on a deal only counts once its contract is signed. */
+/** The first month signing dates were kept ("2026-12"). */
 export const signedFrom = (me: CrmUser): string => { const v = String(me.settings.signed_from || ""); return /^\d{4}-\d{2}/.test(v) ? v.slice(0, 7) : "2026-12"; };
 type Bookable = { bookedMonth?: string | null; bookedAt?: string | null; booked_month?: string | null; booked_at?: string | null };
 /**
- * The month a deal counts in. From `signedFrom` on, that's the month its contract was signed. Signing dates weren't
- * kept before then, so earlier months stay as the team filed them in the Brand Deal Tracker.
+ * The month a deal counts in: the month it's filed under in the Brand Deal Tracker, which is the team's record of what
+ * was booked when. A deal that isn't filed there counts in the month its contract was signed.
  */
 export const bookedMonthOf = (d: Bookable, me: CrmUser): string | null => {
-  const from = signedFrom(me);
   const at = d.bookedAt ?? d.booked_at; const signed = at ? localDate(new Date(at), me.tz).slice(0, 7) : null;
   const filed = (d.bookedMonth ?? d.booked_month)?.slice(0, 7) || null;
-  if (signed && signed >= from) return signed;
-  if (filed && filed < from) return filed;
-  return filed && signed ? signed : null;      // filed since then, but signed just before it
+  return filed || signed;
 };
-/** Booked in the trackers or on the board, but there's no signing date, so it isn't counted anywhere yet. */
+/**
+ * The day a deal counts in, for the weekly numbers: the contract's signing time, or for a deal filed in the Brand Deal
+ * Tracker, the day it first showed up there. Either only when it falls in the month the deal counts in, so a week never
+ * claims a deal its month doesn't.
+ */
+export const bookedDay = (b: Pick<BookedLine, "bookedAt" | "bookedMonth" | "createdAt">, me: CrmUser): string | null => {
+  const month = b.bookedMonth?.slice(0, 7);
+  if (b.bookedAt && (!month || localDate(new Date(b.bookedAt), me.tz).slice(0, 7) === month)) return b.bookedAt;
+  if (month && localDate(new Date(b.createdAt), me.tz).slice(0, 7) === month) return b.createdAt;
+  return null;
+};
+/** Booked on the board or in a creator's own tracker, but not filed in the Brand Deal Tracker and not signed, so nothing counts it yet. */
 export function awaitingContract(b: Pick<BookedLine, "bookedAt" | "bookedMonth" | "projectMonth" | "stage" | "source" | "createdAt">, me: CrmUser): boolean {
-  if (b.bookedAt || b.stage === "lost" || b.stage === "negotiating") return false;
+  if (b.bookedAt || b.bookedMonth || b.stage === "lost" || b.stage === "negotiating") return false;
   const from = signedFrom(me);
-  if (b.bookedMonth) return b.bookedMonth.slice(0, 7) >= from;                       // filed in the Brand Deal Tracker since then
   if ((b.source === "inbox" || b.source === "manual") && localDate(new Date(b.createdAt), me.tz).slice(0, 7) >= from) return true;      // added here since then
   return (b.stage === "booked" || b.stage === "production") && (b.projectMonth || "").slice(0, 7) >= from;      // a creator's own tracker has it coming up
 }

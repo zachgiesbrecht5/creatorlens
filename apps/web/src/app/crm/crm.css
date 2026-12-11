@@ -246,6 +246,62 @@
 .crm .call details p { margin: 6px 0; white-space: pre-wrap; }
 .crm .call details a { text-decoration: underline; text-underline-offset: 3px; }
 
+
+/* ── plan: targets, the day's scorecard, the week ── */
+.crm .plan-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+.crm .goals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px; margin-top: 24px; }
+.crm .goal { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.crm .goal-l { grid-column: 1 / -1; font-size: 13px; color: var(--t2); }
+.crm .goal b { font-size: 22px; font-weight: 600; letter-spacing: -.02em; }
+.crm .goal-of { font-size: 13px; color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crm .goal .progress { grid-column: 1 / -1; margin-top: 8px; max-width: none; }
+.crm .goal[data-hit] .progress i { background: var(--green); }
+.crm .goal-note { grid-column: 1 / -1; margin-top: 6px; font-size: 12.5px; color: var(--t3); }
+.crm .plan-grid { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 8px 56px; align-items: start; }
+.crm .plan-side { margin-top: 44px; }
+.crm .score { margin-top: 10px; max-width: 560px; }
+.crm .score-week { display: flex; gap: 6px; }
+.crm .score-week button { flex: 1; display: grid; gap: 6px; padding: 6px 0 8px; border: 0; border-radius: 8px; background: none; color: var(--t3); font: 500 12px/1 inherit; font-family: inherit; cursor: pointer; }
+.crm .score-week button:disabled { cursor: default; opacity: .45; }
+.crm .score-week button[aria-selected="true"] { color: var(--t1); background: var(--lift); }
+.crm .score-week i { display: block; height: 4px; margin: 0 8px; border-radius: 2px; background: linear-gradient(to right, var(--accent) var(--fill), var(--line) var(--fill)); }
+.crm .score-week button[data-full] i { background: var(--green); }
+.crm .score-list { list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px solid var(--line); }
+.crm .score-list li { display: flex; align-items: center; gap: 12px; min-height: 46px; border-bottom: 1px solid var(--line); }
+.crm .tick { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 1.5px solid var(--line-2); border-radius: 50%; background: none; color: transparent; cursor: pointer; }
+.crm .tick:hover { border-color: var(--t3); }
+.crm .tick svg { width: 13px; height: 13px; }
+.crm li[data-done] .tick { border-color: var(--green); background: var(--green); color: #fff; }
+.crm .score-label { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.crm li[data-done] .score-label { color: var(--t3); }
+.crm .step { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.crm .step .num { min-width: 42px; text-align: center; font-size: 13px; }
+.crm .step em { font-style: normal; color: var(--t3); }
+.crm .step .icon-btn:disabled { opacity: .3; cursor: default; }
+.crm .score-err { margin-top: 8px; font-size: 13px; color: var(--red); }
+.crm .dayplan { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.crm .dayplan li { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 8px; padding: 6px 0 6px 8px; border-top: 1px solid var(--line); border-left: 2px solid transparent; color: var(--t2); }
+.crm .dayplan time { color: var(--t3); font-variant-numeric: tabular-nums; }
+.crm .dayplan li[data-sell] { border-left-color: #c3cdf2; }
+.crm .dayplan li[data-now] { border-left-color: var(--accent); color: var(--t1); font-weight: 500; background: var(--surface); }
+.crm .mtable.wk { max-width: 560px; }
+.crm .mtable.wk td { width: 1%; }
+.crm .mtable.wk + .mtable.wk { margin-top: 18px; }
+.crm .mtable.wk .wk-p { color: var(--t3); }
+.crm .quiet { max-width: 760px; margin-top: 8px; }
+.crm .quiet-row { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.2fr) 80px; }
+.crm .quiet-row [data-tone="late"] { color: var(--red); }
+.crm .plan-bridge { max-width: 720px; margin-top: 44px; }
+.crm .plan-bridge .mtable th:first-child { width: 240px; }
+.crm .pick { flex-basis: 100%; }
+.crm .pick-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.crm .pick-list label { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 15px; font-size: 13px; color: var(--t2); cursor: pointer; }
+.crm .pick-list label[data-on] { border-color: var(--t1); color: var(--t1); }
+.crm .pick-list input { margin: 0; }
+.crm .review-note { margin: 0; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; color: var(--t2); white-space: pre-wrap; }
+.crm .review-form { margin-top: 10px; grid-template-columns: 1fr 1fr; }
+.crm .text-btn[data-due] { color: var(--amber); font-weight: 500; }
+
 @media (max-width: 860px) {
   .crm .cp { grid-template-columns: minmax(0, 1fr); gap: 36px; }
   .crm .sec-head .tools.wide { margin-left: 0; width: 100%; }
@@ -262,5 +318,18 @@
   .crm .crow > :nth-child(2):empty, .crm .crow-head > :nth-child(2) { display: none; }
   .crm .mtable .mtable-bar, .crm .mtable thead th:nth-child(2) { display: none; }
   .crm .lb-nav { margin-left: -6px; }
+}
+@media (max-width: 860px) {
+  .crm .goals { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 20px; }
+  .crm .plan-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .crm .quiet-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .crm .quiet-row > :nth-child(2) { grid-column: auto; grid-row: auto; padding-left: 0; }
+  .crm .quiet-row > :nth-child(3) { grid-column: 1 / -1; grid-row: 2; padding-left: 41px; }
+  .crm .crow-head.quiet-row > :nth-child(2) { display: block; }
+  .crm .crow-head.quiet-row > :nth-child(3) { display: none; }
+  .crm .quiet-row > :nth-child(3) { text-align: left; }
+  .crm .goal-of { grid-column: 1 / -1; }
+  .crm .mtable.wk thead th:nth-child(2) { display: table-cell; }
+  .crm .mtable.wk .wk-p { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .crm .group-head::before { transition: none; } }

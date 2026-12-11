@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { weekStart, localDate } from "@creatorlens/engine";
-import { crmUser, loadCrm, loadBooked, bookedMonthOf, awaitingContract, signedFrom, usdCad, inBoth, type BookedLine } from "@/lib/crm";
+import { crmUser, loadCrm, loadBooked, bookedMonthOf, bookedDay, awaitingContract, usdCad, inBoth, type BookedLine } from "@/lib/crm";
 import { money, monthName, day } from "@/lib/crm-format";
 import { CrmTop } from "@/components/crm/bits";
 import { GoalEdit } from "@/components/crm/GoalEdit";
 import { Standings, Waiting, Months, type RankRow } from "@/components/crm/Standings";
 
-// Who booked what this week, ranked by value. A deal counts the day its contract is signed, and it's credited
+// Who booked what this week, ranked by value. A deal counts the day its contract is signed (or the day it was filed in the Brand Deal Tracker), and it's credited
 // to the deal's owner, which starts out as the creator's manager.
 export default async function Leaderboard({ searchParams }: { searchParams: Promise<{ w?: string }> }) {
   const me = await crmUser(); if (!me) redirect("/");
@@ -22,7 +22,7 @@ export default async function Leaderboard({ searchParams }: { searchParams: Prom
 
   // the week: one row per person, best first
   const ws = weekStart(new Date(), me.tz, back), we = new Date(ws.getTime() + 7 * 864e5);
-  const inWeek = booked.filter((b) => b.bookedAt && new Date(b.bookedAt) >= ws && new Date(b.bookedAt) < we);
+  const inWeek = booked.filter((b) => { const at = bookedDay(b, me); return !!at && new Date(at) >= ws && new Date(at) < we; });
   const onTeam = new Set(data.people.map((p) => p.id));
   const groups = [...data.people.map((p) => ({ id: p.id, name: p.first, avatar: p.avatar, lines: inWeek.filter((b) => b.ownerId === p.id) })), { id: "", name: "No owner", avatar: null as string | null, lines: inWeek.filter((b) => !b.ownerId || !onTeam.has(b.ownerId)) }]
     .filter((g) => g.id || g.lines.length).map((g) => ({ ...g, usd: both(g.lines).usd, n: g.lines.length }))
@@ -30,12 +30,12 @@ export default async function Leaderboard({ searchParams }: { searchParams: Prom
   const best = Math.max(0, ...groups.map((g) => g.usd));
   const rows: RankRow[] = groups.map((g) => ({
     id: g.id, name: g.name, avatar: g.avatar, rank: g.n ? 1 + groups.filter((o) => o.usd > g.usd).length : null, reach: best ? g.usd / best : 0, total: g.n ? money(g.usd) : "",
-    lines: g.lines.slice().sort((a, b) => String(a.bookedAt).localeCompare(String(b.bookedAt))).map((l) => ({ id: l.id, what: what(l), amount: money(l.rate, l.currency), href: open(l) })),
+    lines: g.lines.slice().sort((a, b) => String(bookedDay(a, me)).localeCompare(String(bookedDay(b, me)))).map((l) => ({ id: l.id, what: what(l), amount: money(l.rate, l.currency), href: open(l) })),
   }));
   const wk = both(inWeek); const wsDay = localDate(ws, me.tz), weDay = localDate(new Date(we.getTime() - 12 * 3600e3), me.tz);
 
   // the month, and the five before it
-  const month = me.today.slice(0, 7); const goal = Number(me.settings.goals?.[month]) || null; const from = signedFrom(me);
+  const month = me.today.slice(0, 7); const goal = Number(me.settings.goals?.[month]) || null;
   const inMonth = booked.filter((b) => bookedMonthOf(b, me) === month); const mo = both(inMonth);
   const months = Array.from({ length: 6 }, (_, i) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 - (5 - i), 1)).toISOString().slice(0, 7));
   const perMonth = months.map((m) => { const l = booked.filter((b) => bookedMonthOf(b, me) === m); return { m, n: l.length, ...both(l) }; });
@@ -71,7 +71,7 @@ export default async function Leaderboard({ searchParams }: { searchParams: Prom
       <section className="sec">
         <div className="sec-head"><h2>Month by month</h2></div>
         <Months rows={perMonth.map((x) => ({ key: x.m, label: monthName(x.m + "-01", true), n: x.n, usd: money(x.usd), cad: money(x.cad, "CAD"), reach: x.usd / top, now: x.m === month }))} />
-        <p className="foot">{months[0] < from ? `Months before ${monthName(from + "-01", true)} are as filed in the Brand Deal Tracker. ` : ""}CAD at {fx.day ? `the Bank of Canada rate for ${day(fx.day)}` : `about ${fx.rate.toFixed(2)}`}.</p>
+        <p className="foot">Deals count in the month they&apos;re filed under in the Brand Deal Tracker, or the day the contract is signed. CAD at {fx.day ? `the Bank of Canada rate for ${day(fx.day)}` : `about ${fx.rate.toFixed(2)}`}.</p>
       </section>
     </>
   );

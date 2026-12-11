@@ -4,6 +4,10 @@ import { crmUser, loadCrm, loadCalls, loadThreads, sums } from "@/lib/crm";
 import { STAGES, STAGE_LABEL, dealNote, money, monthName, day, dayTime, type DealView } from "@/lib/crm-format";
 import { CrmTop, Face, Tag } from "@/components/crm/bits";
 import { ManagerPick } from "@/components/crm/GoalEdit";
+import { ReviewForm } from "@/components/crm/PlanEdit";
+import { supabaseAdmin } from "@/lib/supabase";
+import { planSettings, type Review } from "@/lib/crm-plan";
+import { quarterMonths } from "@/lib/crm-plan-data";
 
 const monthsAround = (today: string, back: number, ahead: number) => Array.from({ length: back + ahead + 1 }, (_, i) => new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1 - back + i, 1)).toISOString().slice(0, 7));
 const monthOf = (d: DealView) => (d.project_month || d.due_at || d.go_live_at || "").slice(0, 7);
@@ -16,10 +20,12 @@ export default async function CreatorPage({ params }: { params: Promise<{ id: st
   const c = data.creators.find((x) => x.id === id);
   if (!c || (!me.admin && c.managerId !== me.id)) notFound();
   const now = new Date();
-  const [calls, threads] = await Promise.all([
+  const [calls, threads, rev] = await Promise.all([
     loadCalls(me, new Date(now.getTime() - 45 * 864e5), new Date(now.getTime() + 30 * 864e5), { creatorId: c.id, creators: data.creators, people: data.people }),
     loadThreads(me, c.id, data.people),
+    supabaseAdmin().from("roster_creators").select("crm_review").eq("id", c.id).maybeSingle(),
   ]);
+  const review = (rev.data?.crm_review || {}) as Review;
   const deals = data.deals.filter((d) => d.creatorId === c.id && d.stage !== "lost");
   const real = deals.filter((d) => d.stage !== "negotiating");
   const months = monthsAround(me.today, 8, 3); const thisMonth = me.today.slice(0, 7); const nextMonth = months[months.indexOf(thisMonth) + 1]; const lateInMonth = Number(me.today.slice(8, 10)) >= 15;
@@ -30,6 +36,8 @@ export default async function CreatorPage({ params }: { params: Promise<{ id: st
   const year = me.today.slice(0, 4);
   const inYear = real.filter((d) => monthOf(d).startsWith(year));
   const out = deals.filter((d) => d.stage === "invoiced"); const owed = deals.filter((d) => d.stage === "paid"); const lateOut = out.filter((d) => d.flag?.tone === "late").length;
+  const qm = quarterMonths(thisMonth); const inQuarter = real.filter((d) => qm.includes(monthOf(d)));
+  const plan = planSettings(me.settings); const quietPick = plan.quiet.includes(c.id);
   const amt = (l: DealView[], k: "rate" | "fee") => sums(l.map((d) => ({ amount: d[k], currency: d.currency }))) || "$0";
   // the ones with a brand read first; a subject line with no brand in it is usually an invitation or a cold pitch
   const talks = [...threads.filter((t) => t.brand), ...threads.filter((t) => !t.brand)].slice(0, 6);
@@ -88,6 +96,8 @@ export default async function CreatorPage({ params }: { params: Promise<{ id: st
             <div className="kv"><span>Out with brands</span><b data-tone={lateOut ? "late" : undefined}>{amt(out, "rate")}{lateOut ? `, ${lateOut} late` : ""}</b></div>
             <div className="kv"><span>Owed to {c.first}</span><b data-tone={owed.length ? "late" : undefined}>{amt(owed, "fee")}</b></div>
           </div>
+
+          {c.active && <ReviewForm creatorId={c.id} first={c.first} review={review} quarter={amt(inQuarter, "rate")} objective={review.quarter_usd ? money(review.quarter_usd) : quietPick ? money(plan.quietDealUsd * 3) : ""} />}
 
           {(upcoming.length > 0 || past.length > 0) && (
             <div>

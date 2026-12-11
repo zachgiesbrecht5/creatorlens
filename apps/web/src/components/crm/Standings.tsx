@@ -36,12 +36,12 @@ export function Standings({ rows }: { rows: RankRow[] }) {
 }
 
 export type WaitLine = { id: string; what: string; amount: string; href: string | null };
-/** Deals that look booked but have no signing date, so nothing counts them yet. Shut until someone wants the list. */
+/** Deals that look booked but aren't in the Brand Deal Tracker and have no signing date, so nothing counts them yet. Shut until someone wants the list. */
 export function Waiting({ lines, more, total }: { lines: WaitLine[]; more: number; total: string }) {
   if (!lines.length) return null;
   return (
     <details className="fold">
-      <summary>{lines.length + more} waiting on a signed contract{total ? <span>{total}</span> : null}</summary>
+      <summary>{lines.length + more} not counted yet: not in the Brand Deal Tracker or signed{total ? <span>{total}</span> : null}</summary>
       <ul className="plain">
         {lines.map((l) => <li key={l.id}>{l.href ? <Link href={l.href}>{l.what}</Link> : <span>{l.what}</span>}<span className="num">{l.amount}</span></li>)}
         {more > 0 && <li><span>and {more} more</span></li>}
