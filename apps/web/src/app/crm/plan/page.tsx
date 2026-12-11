@@ -5,6 +5,7 @@ import { money, monthName } from "@/lib/crm-format";
 import { CrmTop, Face } from "@/components/crm/bits";
 import { Scorecard } from "@/components/crm/Scorecard";
 import { QuietPick } from "@/components/crm/PlanEdit";
+import { Booked } from "@/components/crm/Standings";
 import { DAY_FOCUS, DAY_PLAN, WEEK_GOALS, type Review } from "@/lib/crm-plan";
 import { planNumbers, loadScores, quietFive, quarterMonths, quarterLabel, clock } from "@/lib/crm-plan-data";
 import { supabaseAdmin } from "@/lib/supabase";
@@ -53,6 +54,9 @@ export default async function PlanPage() {
   const commissionMonthT = monthT * Number(me.settings.commission_rate ?? 0.2) * fx;
   const behind = n.started ? n.pace - n.year : 0;
   const gap = Math.max(0, Math.round((t - n.runRate) / 12));
+  // the month's bookings, company-wide, so everyone on the team sees what's coming in
+  const monthLines = booked.filter((b) => bookedMonthOf(b, me) === month).sort((a, b) => (b.rate || 0) - (a.rate || 0))
+    .map((b) => ({ id: b.id, what: `${b.brand} x ${b.creatorFirst}`, amount: money(b.rate, b.currency), href: b.mine ? `/crm?deal=${b.id}` : null }));
   const bridgeTop = Math.max(...plan.bridge.map((b) => b.usd), 1);
 
   return (
@@ -75,6 +79,7 @@ export default async function PlanPage() {
         <Goal label={`${quarterLabel(month)} ${month.slice(0, 4)}`} got={n.quarter} of={quarterT} />
         <Goal label={n.started ? `${plan.year} so far` : `${plan.year}`} got={n.year} of={t} note={n.started ? undefined : "Starts January 1"} />
       </div>
+      <div className="plan-booked"><Booked title={`All ${monthLines.length} booked in ${monthName(me.today, true)}`} lines={monthLines} /></div>
 
       <div className="plan-grid">
         <section className="sec">

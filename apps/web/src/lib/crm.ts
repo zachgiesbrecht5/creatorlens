@@ -159,8 +159,8 @@ export async function canEditDeal(me: CrmUser, dealId: string): Promise<{ deal: 
 
 export type BookedLine = { id: string; brand: string; creatorId: string; creatorFirst: string; ownerId: string | null; rate: number | null; commission: number | null; currency: string; bookedAt: string | null; bookedMonth: string | null; projectMonth: string | null; stage: Stage; source: string | null; createdAt: string; mine: boolean };
 /**
- * Every deal on the house books that counts as booked, org-wide, for the leaderboard. Everyone on the team sees the
- * totals; the brand and creator on a line are only filled in for deals the viewer could open anyway.
+ * Every deal on the house books that counts as booked, org-wide, for the leaderboard. Everyone on the team sees every
+ * booking (brand, creator, amount); `mine` says whether the viewer can open the deal itself.
  */
 export async function loadBooked(me: CrmUser, creators: CreatorLite[]): Promise<BookedLine[]> {
   const sb = supabaseAdmin();
@@ -178,7 +178,7 @@ export async function loadBooked(me: CrmUser, creators: CreatorLite[]): Promise<
   const c = new Map(creators.map((x) => [x.id, x]));
   return data.map((d) => ({ d, st: dealStage(d) as Stage })).filter(({ st }) => st !== "lost" && st !== "negotiating").map(({ d, st }) => {
     const mine = me.admin || d.owner_id === me.id || c.get(d.roster_creator_id)?.managerId === me.id;
-    return { id: d.id, brand: mine ? brandCore(d.brand) : "", creatorId: d.roster_creator_id, creatorFirst: mine ? c.get(d.roster_creator_id)?.first || "" : "", ownerId: d.owner_id, rate: num(d.brand_rate), commission: num(d.commission), currency: d.currency || "USD", bookedAt: d.booked_at, bookedMonth: d.booked_month, projectMonth: d.project_month, stage: st, source: d.source, createdAt: d.created_at, mine };
+    return { id: d.id, brand: brandCore(d.brand), creatorId: d.roster_creator_id, creatorFirst: c.get(d.roster_creator_id)?.first || "", ownerId: d.owner_id, rate: num(d.brand_rate), commission: num(d.commission), currency: d.currency || "USD", bookedAt: d.booked_at, bookedMonth: d.booked_month, projectMonth: d.project_month, stage: st, source: d.source, createdAt: d.created_at, mine };
   });
 }
 /** The first month signing dates were kept ("2026-12"). */

@@ -257,6 +257,8 @@
 .crm .goal .progress { grid-column: 1 / -1; margin-top: 8px; max-width: none; }
 .crm .goal[data-hit] .progress i { background: var(--green); }
 .crm .goal-note { grid-column: 1 / -1; margin-top: 6px; font-size: 12.5px; color: var(--t3); }
+.crm .plan-booked { max-width: 560px; margin-top: 18px; }
+.crm .plan-booked .fold { margin-top: 0; }
 .crm .plan-grid { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 8px 56px; align-items: start; }
 .crm .plan-side { margin-top: 44px; }
 .crm .score { margin-top: 10px; max-width: 560px; }

@@ -50,6 +50,19 @@ export function Waiting({ lines, more, total }: { lines: WaitLine[]; more: numbe
   );
 }
 
+/** Every deal booked in the month, biggest first. Shut until someone wants the list. */
+export function Booked({ lines, title }: { lines: WaitLine[]; title: string }) {
+  if (!lines.length) return null;
+  return (
+    <details className="fold">
+      <summary>{title}</summary>
+      <ul className="plain">
+        {lines.map((l) => <li key={l.id}>{l.href ? <Link href={l.href}>{l.what}</Link> : <span>{l.what}</span>}<span className="num">{l.amount}</span></li>)}
+      </ul>
+    </details>
+  );
+}
+
 export type MonthRow = { key: string; label: string; n: number; usd: string; cad: string; reach: number; now: boolean };
 /** Six months of bookings, each in US and Canadian dollars. */
 export function Months({ rows }: { rows: MonthRow[] }) {

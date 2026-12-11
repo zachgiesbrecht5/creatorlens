@@ -5,7 +5,7 @@ import { crmUser, loadCrm, loadBooked, bookedMonthOf, bookedDay, awaitingContrac
 import { money, monthName, day } from "@/lib/crm-format";
 import { CrmTop } from "@/components/crm/bits";
 import { GoalEdit } from "@/components/crm/GoalEdit";
-import { Standings, Waiting, Months, type RankRow } from "@/components/crm/Standings";
+import { Standings, Waiting, Booked, Months, type RankRow } from "@/components/crm/Standings";
 
 // Who booked what this week, ranked by value. A deal counts the day its contract is signed (or the day it was filed in the Brand Deal Tracker), and it's credited
 // to the deal's owner, which starts out as the creator's manager.
@@ -16,7 +16,7 @@ export default async function Leaderboard({ searchParams }: { searchParams: Prom
   const booked = await loadBooked(me, data.creators);
   const fx = usdCad(me);
   const both = (l: BookedLine[]) => inBoth(l.map((b) => ({ amount: b.rate, currency: b.currency })), fx.rate);
-  const what = (b: BookedLine) => (b.mine ? `${b.brand} x ${b.creatorFirst}` : "A deal");
+  const what = (b: BookedLine) => `${b.brand} x ${b.creatorFirst}`;
   const open = (b: BookedLine) => (b.mine ? `/crm?deal=${b.id}` : null);
   const week = (w: number) => `/crm/leaderboard${w ? `?w=${w}` : ""}`;
 
@@ -65,6 +65,7 @@ export default async function Leaderboard({ searchParams }: { searchParams: Prom
           {me.admin && <div className="tools"><GoalEdit month={month} goal={goal} label={monthName(me.today, true)} /></div>}
         </div>
         {goal ? <div className="progress" role="img" aria-label={`${inMonth.length} of ${goal} deals`}><i style={{ width: `${Math.min(100, (inMonth.length / goal) * 100)}%` }} /></div> : null}
+        <Booked title={`All ${inMonth.length} booked in ${monthName(me.today, true)}`} lines={inMonth.slice().sort((a, b) => (b.rate || 0) - (a.rate || 0)).map((b) => ({ id: b.id, what: what(b), amount: money(b.rate, b.currency), href: open(b) }))} />
         <Waiting total={money(both(waiting).usd)} more={Math.max(0, waiting.length - 12)} lines={waiting.slice(0, 12).map((b) => ({ id: b.id, what: what(b), amount: money(b.rate, b.currency), href: open(b) }))} />
       </section>
 
