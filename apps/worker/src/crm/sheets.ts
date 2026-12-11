@@ -139,20 +139,27 @@ async function syncBookings(ctx: Ctx, deals: Deal[], token: string, unmatched: S
   const cutoff = addDays(ctx.today, -160).slice(0, 7) + "-01";      // only recent bookings can start a new deal; older ones just link
   const cr = ctx.commissionRate;
   const rows: SourceRow[] = []; const allKeys = new Set<string>();
+  // column K's name, matched to a teammate by first name
+  const firstOf = (t: Ctx["team"][number]) => (t.name || t.email.split("@")[0]).trim().split(/\s+/)[0].toLowerCase();
+  const creditTo = (name: string | null) => (name ? ctx.team.find((t) => firstOf(t) === name.toLowerCase())?.id || null : null);
   for (const b of parsed) {
     const who = matchCreator(b.creatorName, ctx.roster);
     if (!who) { unmatched.add(b.creatorName); continue; }
     allKeys.add(k2(who.id, b.key));
     const commission = b.commission != null && b.rate != null && b.commission <= b.rate * 0.5 ? b.commission : b.rate != null ? +(b.rate * cr).toFixed(2) : null;
     const next = { brand_rate: b.rate, currency: b.currency, booked_month: b.bookedMonth, commission, project_month: b.projectMonth };
+    const owner = creditTo(b.credit);
     rows.push({
-      key: b.key, rosterId: who.id, facet: { brand: b.brand, month: b.projectMonth, amount: b.rate, booked: b.bookedMonth }, next, fill: ["brand_rate", "currency", "commission", "project_month"], allowCreate: b.bookedMonth >= cutoff,
+      key: b.key, rosterId: who.id, facet: { brand: b.brand, month: b.projectMonth, amount: b.rate, booked: b.bookedMonth }, next, fill: ["brand_rate", "currency", "commission", "project_month"], allowCreate: b.bookedMonth >= cutoff && !b.cancelled,
       // a deal that exists only in the team's own trackers stays out of the creator's portal until their project tracker has it
-      create: { brand: b.brand, title: b.projectMonth ? `${monthLabel(b.projectMonth, true)} ${b.projectMonth.slice(0, 4)}` : b.monthText || null, status: "confirmed", visible: false, ...next, fee: b.rate != null && commission != null ? +(b.rate - commission).toFixed(2) : null },
+      create: { brand: b.brand, title: b.projectMonth ? `${monthLabel(b.projectMonth, true)} ${b.projectMonth.slice(0, 4)}` : b.monthText || null, status: "confirmed", visible: false, ...next, fee: b.rate != null && commission != null ? +(b.rate - commission).toFixed(2) : null, ...(owner ? { owner_id: owner } : {}) },
       // filing a deal under a bookings banner is the team saying it's booked. The day it was booked is the day the
       // contract was signed, which the contract reader fills in; the tracker has no date to give.
+      // column K gives the credit to whoever booked it; a cancelled note takes the deal off the books
       after: (d, s) => ({
-        ...(s.firstLink && dealStage(d) === "negotiating" ? { status: "confirmed", visible: true } : {}),
+        ...(s.firstLink && dealStage(d) === "negotiating" && !b.cancelled ? { status: "confirmed", visible: true } : {}),
+        ...(owner && d.owner_id !== owner ? { owner_id: owner } : {}),
+        ...(b.cancelled && d.status !== "lost" ? { status: "lost", lost_reason: "Cancelled in the Brand Deal Tracker" } : {}),
       }),
     });
   }

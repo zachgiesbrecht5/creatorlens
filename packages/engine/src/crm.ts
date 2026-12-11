@@ -255,11 +255,18 @@ function mentionsRoster(part: string, roster: RosterLite[]): boolean {
 }
 
 // ── tracker sheets ────────────────────────────────────────────────────────
-export type BookingRow = { key: string; creatorName: string; brand: string; rate: number | null; currency: string; monthText: string; bookedMonth: string; projectMonth: string | null; commission: number | null };
+export type BookingRow = {
+  key: string; creatorName: string; brand: string; rate: number | null; currency: string; monthText: string; bookedMonth: string; projectMonth: string | null; commission: number | null;
+  /** column K: who booked it ("Tristan", "Karli Deal"), first name only */
+  credit: string | null;
+  /** column L says the deal is off ("Cancelled", "Lost", "Fell through") */
+  cancelled: boolean;
+};
 /**
  * Brand Deal Tracker. Rows sit under "<Month> Bookings" banners; the banner is the month the deal was booked.
  * The banners carry no year, so years are counted back from the last one (the latest month that isn't in the future).
- * Rows above the first banner and below the last section's end (two blank rows) are ignored.
+ * Rows above the first banner and below the last section's end (two blank rows) are ignored. Column K names who
+ * booked the deal (it gets the credit); a column L note like "Cancelled" takes the deal off the books.
  */
 export function parseBookings(values: string[][], todayIso: string): BookingRow[] {
   type Sec = { at: number; month: number; year: number };
@@ -288,7 +295,9 @@ export function parseBookings(values: string[][], todayIso: string): BookingRow[
       const cur = r.slice(4).map((c) => String(c ?? "").trim().toUpperCase()).find((c) => c === "USD" || c === "CAD") || "USD";
       const base = `b:${crmKey(creatorName)}:${crmKey(brand)}:${bookedMonth.slice(0, 7)}:${projectMonth ? projectMonth.slice(0, 7) : crmKey(r[3])}`;
       const n = (seen.get(base) || 0) + 1; seen.set(base, n);
-      out.push({ key: n > 1 ? `${base}:${n}` : base, creatorName, brand, rate, currency: cur, monthText: String(r[3] ?? "").trim(), bookedMonth, projectMonth, commission: parseMoney(r[8]) });
+      const credit = String(r[10] ?? "").replace(/\b(deal|booked|by)\b/gi, "").trim().split(/\s+/)[0] || null;
+      const cancelled = /\b(cancel+ed|cancel+ation|lost|fell through)\b/i.test(String(r[11] ?? "")) || /\bcancel+ed\b/i.test(String(r[10] ?? ""));
+      out.push({ key: n > 1 ? `${base}:${n}` : base, creatorName, brand, rate, currency: cur, monthText: String(r[3] ?? "").trim(), bookedMonth, projectMonth, commission: parseMoney(r[8]), credit: credit && !/^cancel/i.test(credit) ? credit : null, cancelled });
     }
   });
   return out;
