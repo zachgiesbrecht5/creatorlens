@@ -2,9 +2,9 @@
 // person who owns the deal, conditions that cleared close theirs on their own, and anything someone
 // dismissed stays dismissed. New ones are pushed to the person's phone (ntfy) as one short digest,
 // in working hours, never more than once every few hours. Pushes carry names, never amounts.
-import { computeNudges, dealStage, tzParts, type NudgeDeal } from "@creatorlens/engine";
+import { computeNudges, dealStage, brandSimilarity, tzParts, type NudgeDeal } from "@creatorlens/engine";
 import { type Ctx, type Deal, saveSettings, log } from "./store";
-import { recordChecks } from "./plays";
+import { recordChecks, loadThreadRows, underDealName } from "./plays";
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "https://sponsorprint.com";
 const PUSH_GAP_MS = 3 * 3600e3;
@@ -12,8 +12,12 @@ const PUSH_GAP_MS = 3 * 3600e3;
 export async function syncNudges(ctx: Ctx, deals: Deal[]): Promise<{ open: number; fresh: number }> {
   const { count: pending } = await ctx.sb.from("crm_events").select("id", { count: "exact", head: true }).eq("org_id", ctx.orgId).eq("status", "pending");
   const teamIds = new Set(ctx.team.map((t) => t.id));
+  // a talk is only as quiet as its emails: any conversation about this creator with that brand counts, linked to the deal or not
+  const threads = underDealName(await loadThreadRows(ctx), deals);
+  const lastSeen = (d: Deal) => threads.filter((t) => t.project_id === d.id || (t.roster_creator_id === d.roster_creator_id && !!t.brand && brandSimilarity(t.brand, d.brand) >= 0.75))
+    .flatMap((t) => [t.last_inbound_at, t.last_outbound_at]).concat(d.last_activity_at ? new Date(d.last_activity_at).toISOString() : null).filter(Boolean).sort().pop() || null;
   const specs = computeNudges({
-    deals: deals.map((d): NudgeDeal => ({ id: d.id, brand: d.brand, roster_creator_id: d.roster_creator_id, owner_id: d.owner_id, stage: dealStage(d), due_at: d.due_at, go_live_at: d.go_live_at, live_at: d.live_at, invoice_sent_at: d.invoice_sent_at, net_terms: d.net_terms, payment_due_at: d.payment_due_at, brand_paid_at: d.brand_paid_at, project_month: d.project_month, last_activity_at: d.last_activity_at, created_at: d.created_at, ledger_status: d.ledger_status, fee: d.fee, accepted_at: d.accepted_at, booked_at: d.booked_at })),
+    deals: deals.map((d): NudgeDeal => ({ id: d.id, brand: d.brand, roster_creator_id: d.roster_creator_id, owner_id: d.owner_id, stage: dealStage(d), due_at: d.due_at, go_live_at: d.go_live_at, live_at: d.live_at, live_url: d.live_url, invoice_sent_at: d.invoice_sent_at, net_terms: d.net_terms, payment_due_at: d.payment_due_at, brand_paid_at: d.brand_paid_at, project_month: d.project_month, last_activity_at: dealStage(d) === "negotiating" ? lastSeen(d) : d.last_activity_at, created_at: d.created_at, ledger_status: d.ledger_status, fee: d.fee, accepted_at: d.accepted_at, booked_at: d.booked_at })),
     creators: ctx.roster.map((r) => ({ id: r.id, name: r.name, manager_id: r.manager_id, active: r.crm_status === "active" })),
     pendingApprovals: pending || 0, admins: ctx.team.filter((t) => t.admin).map((t) => t.id), fallbackOwner: ctx.ownerId,
   }, ctx.today).map((s) => (teamIds.has(s.user_id) ? s : { ...s, user_id: ctx.ownerId }));

@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   dealStage, offBooks, ledgerStage, brandCore, brandSimilarity, parseMoney, parseNetTerms, parseSheetDate, monthsIn, monthNear, matchCreator,
-  parseBookings, parseLedger, facetScore, brandLoose, linkRows, esignSignal, isEsignSender, isDealPaperwork, isContractFile, contractSigned, brandInText, dealForContract, contractCandidates, mergeFromSource, unquote, parseOffer, acceptanceSignal, parseWise, parseIcs,
-  occurrences, weekStart, eventEffect, dealForEvent, parseProjectTracker, localDate, findCreators, subjectBrand, cleanSubject, isOfferSubject, computeNudges, parseInviteSubject, monthStart, shortName,
+  parseBookings, parseLedger, facetScore, brandLoose, linkRows, esignSignal, isEsignSender, isDealPaperwork, isContractFile, contractSigned, brandInText, dealForContract, contractCandidates, mergeFromSource, unquote, parseOffer, acceptanceSignal, parseWise, settledBy, parseIcs,
+  occurrences, weekStart, eventEffect, dealForEvent, parseProjectTracker, localDate, findCreators, subjectBrand, cleanSubject, isOfferSubject, postsOwed, computeNudges, parseInviteSubject, monthStart, shortName,
   type RosterLite, type NudgeDeal,
 } from "./crm";
 
@@ -325,6 +325,18 @@ describe("Wise notifications", () => {
     const w = parseWise("You got paid by 1234567 EXAMPLE LTD.", "| Hello Mariana, | | # 1234567 EXAMPLE LTD. has sent you 600 USD. | | You should have the money in your account by 27 November. | | The reference is: Stream Remaining payment. | | Want to check its progress?");
     expect(w).toEqual({ type: "payout", amount: 600, currency: "USD", reference: "Stream Remaining payment" });
   });
+  it("money we sent, to a person or their company", () => {
+    expect(parseWise("Your money's been sent (#2500000001)", "Wise. | Hello Zachary, | | # 4,800 USD is on its way to EXAMPLE STUDIO LLC. | | It should arrive by today.")).toEqual({ type: "sent", payee: "EXAMPLE STUDIO LLC", amount: 4800, currency: "USD", transferId: "2500000001" });
+    expect(parseWise("Transfer sent (#2500000002)", "Hello Zachary, 5600 USD is now in EXAMPLE STUDIO LLC's account. Your money got there")).toMatchObject({ type: "sent", payee: "EXAMPLE STUDIO LLC", amount: 5600 });
+  });
+  it("works out which jobs a transfer settles, or says it can't", () => {
+    const d = (id: string, fee: number | null) => ({ id, fee }); const ids = (l: { id: string }[]) => l.map((x) => x.id);
+    expect(ids(settledBy([d("a", 4800), d("b", 1600)], 4800))).toEqual(["a"]);
+    expect(ids(settledBy([d("a", 19200), d("b", 7600), d("c", 1600)], 26800))).toEqual(["a", "b"]);
+    expect(settledBy([d("a", 1600), d("b", 1600)], 1600)).toEqual([]);                       // either one
+    expect(settledBy([d("a", 1000), d("b", 2000), d("c", 1500), d("e", 1500)], 3000)).toEqual([]);   // two ways to add up to it
+    expect(settledBy([d("a", null), d("b", 900)], 4800)).toEqual([]);
+  });
   it("everything else from Wise is ignored", () => {
     expect(parseWise("Your money's been sent (#2535128274)", "Wise. # 2,000 CAD is on its way to you.")).toEqual({ type: "other" });
     expect(parseWise("Lunch?", "see you at noon")).toBeNull();
@@ -435,10 +447,14 @@ describe("nudges", () => {
     expect(run([deal({ stage: "production", due_at: "2026-12-01" })], "2026-12-04")[0]).toMatchObject({ kind: "content_overdue", title: "Jimmy's Kroger content was due Dec 1", detail: "3 days ago and nothing is live yet" });
     expect(run([deal({ stage: "booked", due_at: "2026-12-05" })], "2026-12-04")[0]).toMatchObject({ kind: "content_due", title: "Jimmy's Kroger content is due tomorrow", severity: 1 });
     expect(run([deal({ stage: "live", due_at: "2026-12-01" })], "2026-12-04")).toEqual([]);
+    // the draft is late, but the day it's meant to go live hasn't come: say so instead of "nothing is live yet"
+    expect(run([deal({ stage: "production", due_at: "2026-11-24", go_live_at: "2026-12-20" })], "2026-12-04")[0]).toMatchObject({ kind: "content_overdue", detail: "10 days ago, and it's meant to go live Dec 20", severity: 2 });
   });
   it("payout owed, invoice missing, quiet negotiation", () => {
     expect(run([deal({ stage: "paid", brand_paid_at: "2026-11-25" })], "2026-12-04")[0].kind).toBe("payout_due");
-    expect(run([deal({ stage: "live", live_at: "2026-11-20" })], "2026-12-04")[0].kind).toBe("invoice_missing");
+    expect(run([deal({ stage: "live", live_at: "2026-11-20", live_url: "https://example.com/reel/1" })], "2026-12-04")[0]).toMatchObject({ kind: "invoice_missing", title: "Kroger x Jimmy went live Nov 20 with no invoice yet" });
+    // made for the brand's ads, so there's no post to point at
+    expect(run([deal({ stage: "live", live_at: "2026-11-20" })], "2026-12-04")[0].title).toBe("Kroger x Jimmy was finished Nov 20 with no invoice yet");
     expect(run([deal({ stage: "negotiating", last_activity_at: "2026-11-27T10:00:00Z" })], "2026-12-04")[0]).toMatchObject({ kind: "stalled", title: "Kroger x Jimmy has been quiet for 7 days" });
     // once there's a yes, the thing to chase is the contract: it isn't booked until that's signed
     expect(run([deal({ stage: "negotiating", last_activity_at: "2026-11-27T10:00:00Z", accepted_at: "2026-11-27T10:00:00Z" })], "2026-12-04")).toMatchObject([{ kind: "contract_wait", title: "Kroger x Jimmy was agreed Nov 27 and the contract isn't signed", severity: 2 }]);
@@ -458,6 +474,15 @@ describe("nudges", () => {
     const n = run([], "2026-12-04", 3);
     expect(n.map((x) => x.user_id)).toEqual(["zach", "victoria"]);
     expect(n[0].title).toBe("3 items from the inbox need a yes or no");
+  });
+});
+
+describe("how many posts a deal needs", () => {
+  it("reads the count off the deliverables", () => {
+    for (const [text, n] of [["Two Reels and a Story set of three frames, two rounds of edits", 2], ["5 Instagram collab posts, one a month, boosted for 14 days", 5], ["Four videos plus usage", 4], ["2x Reels", 2], ["Three long-form YouTube videos", 3], ["2 Reels, 2 TikToks", 2]] as const) expect(postsOwed(text)).toBe(n);
+  });
+  it("anything else is one post", () => {
+    for (const text of [null, "", "1 Reel", "One 30-60-second Instagram Reel", "30–45 second YouTube integration", "8 TikTok videos, 20+ seconds each", "2 months paid usage, one posted Reel, three weeks exclusivity", "2 Story posts", "two rounds of video notes", "45 second video", "7-day pinned Reel", "50 videos"]) expect(postsOwed(text)).toBe(1);
   });
 });
 

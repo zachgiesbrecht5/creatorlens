@@ -42,6 +42,20 @@ export function dealStage(d: DealLike): Stage {
   return best || "booked";
 }
 
+const COUNT: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12 };
+/**
+ * How many posts a deal needs before it's finished, going by its deliverables. The largest count wins and they're never
+ * added up, because "2 Reels, 2 Shorts" is usually the same two videos. TikToks and Stories don't count: the scanner can't see them.
+ */
+export function postsOwed(deliverables: string | null | undefined): number {
+  let most = 1;
+  for (const m of String(deliverables || "").toLowerCase().matchAll(/(?<![\w–-])(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|twelve)\s*x?\s+((?:[a-z][\w-]*\s+){0,3}?)(reels?|videos?|posts?|shorts?|carousels?)\b/g)) {
+    if (/tiktok|stor(y|ies)|^(sec|min|hour|day|week|month|year|frame|round|hook)/.test(m[2])) continue;
+    const n = COUNT[m[1]] || Number(m[1]); if (n > most && n <= 12) most = n;
+  }
+  return most;
+}
+
 /** The status + facts to write when someone moves a deal to a stage by hand. */
 export function stagePatch(stage: Stage, today: string): Record<string, unknown> {
   switch (stage) {
@@ -536,8 +550,9 @@ export function acceptanceSignal(text: unknown): "accept" | "decline" | "unclear
 
 export type WiseMail = { type: "in"; payer: string; amount: number; currency: string; reference: string | null; transferId: string | null }
   | { type: "payout"; amount: number; currency: string; reference: string | null }
+  | { type: "sent"; payee: string; amount: number; currency: string; transferId: string | null }
   | { type: "other" };
-/** Wise notifications: money received from a brand, or the creator's copy of a payout we sent. */
+/** Wise notifications: money received from a brand, money we sent, or the creator's copy of a payout. */
 export function parseWise(subject: unknown, body: unknown): WiseMail | null {
   const s = String(subject ?? ""), b = String(body ?? "").replace(/\s+/g, " ");
   if (/^money received from\b/i.test(s) || /You received [\d,.]+ [A-Z]{3} from /.test(b)) {
@@ -553,7 +568,23 @@ export function parseWise(subject: unknown, body: unknown): WiseMail | null {
     const ref = b.match(/The reference is:\s*(.+?)\.(?:\s|\||$)/);
     return { type: "payout", amount, currency: m[2], reference: ref?.[1]?.trim() || null };
   }
+  if (/^(your money.s been sent|transfer sent)\b/i.test(s)) {
+    const m = b.match(/([\d,.]+) ([A-Z]{3}) is (?:on its way to|now in) (.+?)(?:['’]s account)?\.(?:\s|\||$)/);
+    const amount = parseMoney(m?.[1]); if (!m || amount == null || /^your?\b/i.test(m[3])) return { type: "other" };
+    return { type: "sent", payee: m[3].trim(), amount, currency: m[2], transferId: s.match(/#(\d+)/)?.[1] || null };
+  }
   return /wise/i.test(s + b.slice(0, 80)) ? { type: "other" } : null;
+}
+/**
+ * Which jobs one transfer to a creator settles: the job with exactly that share, or the only few that add up to it.
+ * Two ways to read it means no answer, because saying someone was paid when they weren't is the worse mistake.
+ */
+export function settledBy<T extends { fee?: number | null }>(waiting: T[], amount: number): T[] {
+  const list = waiting.filter((d) => Number(d.fee) > 0).slice(0, 14); const same = (a: number) => Math.abs(a - amount) <= 1;
+  const one = list.filter((d) => same(Number(d.fee))); if (one.length) return one.length === 1 ? one : [];
+  const hits: T[][] = [];
+  const walk = (from: number, sum: number, got: T[]) => { if (got.length > 1 && same(sum)) hits.push(got); if (got.length < 4 && sum < amount) for (let i = from; i < list.length; i++) walk(i + 1, sum + Number(list[i].fee), [...got, list[i]]); };
+  walk(0, 0, []); return hits.length === 1 ? hits[0] : [];
 }
 
 // ── time zones (no library: Intl only) ────────────────────────────────────
@@ -653,7 +684,7 @@ export function parseInviteSubject(subject: unknown): { verb: string; title: str
 export type NudgeDeal = {
   id: string; brand: string; roster_creator_id: string; owner_id: string | null; stage: Stage; due_at: string | null; go_live_at: string | null;
   live_at: string | null; invoice_sent_at: string | null; net_terms: number | null; payment_due_at: string | null; brand_paid_at: string | null;
-  project_month: string | null; last_activity_at: string | null; created_at: string; ledger_status: string | null; fee: number | null; accepted_at?: string | null; booked_at?: string | null;
+  project_month: string | null; last_activity_at: string | null; created_at: string; ledger_status: string | null; fee: number | null; accepted_at?: string | null; booked_at?: string | null; live_url?: string | null;
 };
 export type NudgeCreator = { id: string; name: string; manager_id: string | null; active: boolean };
 export type NudgeSpec = { user_id: string; kind: string; dedupe_key: string; project_id: string | null; roster_creator_id: string | null; title: string; detail: string | null; severity: 1 | 2 | 3 };
@@ -685,12 +716,13 @@ export function computeNudges(input: { deals: NudgeDeal[]; creators: NudgeCreato
     if (d.stage === "booked" || d.stage === "production") {
       if (d.due_at) {
         const over = daysBetween(d.due_at, today);
-        if (over > 0 && over <= 60) out.push({ ...base, kind: "content_overdue", dedupe_key: `content_overdue:${d.id}`, title: `${name}'s ${brand} content was due ${short(d.due_at)}`, detail: `${plural(over, "day")} ago and nothing is live yet`, severity: over > 5 ? 3 : 2 });
+        const ahead = !!d.go_live_at && d.go_live_at > today;
+        if (over > 0 && over <= 60) out.push({ ...base, kind: "content_overdue", dedupe_key: `content_overdue:${d.id}`, title: `${name}'s ${brand} content was due ${short(d.due_at)}`, detail: ahead ? `${plural(over, "day")} ago, and it's meant to go live ${short(d.go_live_at!)}` : `${plural(over, "day")} ago and nothing is live yet`, severity: over > 5 && !ahead ? 3 : 2 });
         else if (over <= 0 && over >= -2) out.push({ ...base, kind: "content_due", dedupe_key: `content_due:${d.id}`, title: `${name}'s ${brand} content is due ${over === 0 ? "today" : over === -1 ? "tomorrow" : short(d.due_at)}`, detail: null, severity: 1 });
       }
     }
     if (d.stage === "live" && d.live_at && !d.invoice_sent_at && daysBetween(d.live_at, today) >= 7 && daysBetween(d.live_at, today) <= 90)
-      out.push({ ...base, kind: "invoice_missing", dedupe_key: `invoice_missing:${d.id}`, title: `${brand} x ${name} went live ${short(d.live_at)} with no invoice yet`, detail: `${plural(daysBetween(d.live_at, today), "day")} since it posted`, severity: 2 });
+      out.push({ ...base, kind: "invoice_missing", dedupe_key: `invoice_missing:${d.id}`, title: `${brand} x ${name} ${d.live_url ? "went live" : "was finished"} ${short(d.live_at)} with no invoice yet`, detail: `${plural(daysBetween(d.live_at, today), "day")} since ${d.live_url ? "it posted" : "then"}`, severity: 2 });
     // agreed in words, but it isn't booked until the contract is signed: chase the paperwork, not the conversation.
     // That holds while it sits in negotiating, and just as much once the trackers have moved it along unsigned.
     const yes = ["negotiating", "booked", "production"].includes(d.stage) && !d.booked_at ? (d.accepted_at || "").slice(0, 10) : "";
@@ -700,7 +732,7 @@ export function computeNudges(input: { deals: NudgeDeal[]; creators: NudgeCreato
     } else if (d.stage === "negotiating") {
       const last = (d.last_activity_at || d.created_at || "").slice(0, 10);
       const quiet = last ? daysBetween(last, today) : 0;
-      if (quiet >= 5 && quiet <= 45) out.push({ ...base, kind: "stalled", dedupe_key: `stalled:${d.id}`, title: `${brand} x ${name} has been quiet for ${plural(quiet, "day")}`, detail: "No email either way since " + short(last), severity: quiet >= 10 ? 2 : 1 });
+      if (quiet >= 5 && quiet <= 45) out.push({ ...base, kind: "stalled", dedupe_key: `stalled:${d.id}`, title: `${brand} x ${name} has been quiet for ${plural(quiet, "day")}`, detail: "Nothing on record since " + short(last), severity: quiet >= 10 ? 2 : 1 });
     }
   }
   // a creator with nothing on the books for next month, from the 15th

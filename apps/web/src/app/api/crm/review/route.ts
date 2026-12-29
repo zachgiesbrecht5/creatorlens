@@ -35,6 +35,7 @@ export async function POST(req: NextRequest) {
     if (Object.keys(eff.patch).length) await sb.from("projects").update({ ...eff.patch, last_activity_at: ev.occurred_at, updated_at: now }).eq("id", dealId);
     // next time this payer sends money, it's known whose it is
     if (kind === "payment_in" && payload.payer && brandSimilarity(payload.payer, ok.deal.brand) < 0.7) await sb.from("crm_aliases").upsert({ org_id: me.orgId, kind: "payer", key: crmKey(payload.payer), brand: ok.deal.brand }, { onConflict: "org_id,kind,key" });
+    if (kind === "payout" && payload.payee) await sb.from("crm_aliases").upsert({ org_id: me.orgId, kind: "payee", key: crmKey(payload.payee), roster_creator_id: ok.deal.roster_creator_id }, { onConflict: "org_id,kind,key" });
     // money matched to a deal the trackers already show as paid changes nothing on the deal: it's kept as the proof
     if (kind === "payment_in" && !ok.deal.brand_paid_at && !eff.patch.brand_paid_at) await sb.from("projects").update({ brand_paid_at: String(ev.occurred_at).slice(0, 10) }).eq("id", dealId);
   } else {

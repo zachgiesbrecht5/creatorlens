@@ -65,11 +65,13 @@ export function deskFor(personId: string, me: CrmUser, data: CrmData, plays: Pla
   const nudges = data.nudges.filter((n) => n.userId === personId);
   const covered = (d: DealView | undefined) => !!d && plays.some((p) => ["open", "waiting"].includes(p.status) && (p.dealId === d.id || (p.creatorId === d.creatorId && brandSimilarity(p.brand, d.brandShort) >= 0.75)));
   const sign = nudges.filter((n) => n.kind === "contract_wait" && !covered(deal.get(n.projectId || ""))).map((n) => unsigned(n, deal.get(n.projectId || ""), me.today, null)).filter(Boolean) as PlayView[];
+  // a bill to send can already be a line in the list, with who to send it to
+  const billing = new Set(plays.filter((p) => p.kind === "recover" && ["open", "waiting"].includes(p.status) && p.dealId).map((p) => p.dealId));
   const list = inOrder([...live, ...sign], me.today, fx); const now = list.filter((p) => dueBucket(p.due, me.today) === 0);
   const first = (now.length >= 5 ? now : list).slice(0, 5); const ids = new Set(first.map((p) => p.id));
   return {
     first, next: list.filter((p) => !ids.has(p.id)), waiting: mine.filter((p) => p.status === "waiting").sort((a, b) => a.statusAt.localeCompare(b.statusAt)), snoozed: mine.filter((p) => p.status === "open" && p.snoozed).length,
-    records: nudges.filter((n) => n.kind === "check"), paperwork: nudges.filter((n) => PAPER.includes(n.kind)), quiet: nudges.filter((n) => n.kind === "stalled" && !covered(deal.get(n.projectId || ""))),
+    records: nudges.filter((n) => n.kind === "check"), paperwork: nudges.filter((n) => PAPER.includes(n.kind) && !(n.kind === "invoice_missing" && billing.has(n.projectId))), quiet: nudges.filter((n) => n.kind === "stalled" && !covered(deal.get(n.projectId || ""))),
     gaps: nudges.filter((n) => n.kind === "no_deal" && n.creatorId).map((n) => ({ creatorId: n.creatorId!, name: data.creators.find((c) => c.id === n.creatorId)?.name || "Creator", what: n.title })),
   };
 }

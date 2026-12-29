@@ -180,6 +180,19 @@ describe("what they asked", () => {
     expect(replyPlays({ ...base, threads: [{ ...t, last_outbound_at: "2027-01-05T10:00:00Z" }], deals: [] }, today)).toHaveLength(0);
     expect(replyPlays({ ...base, threads: [{ ...t, roster_creator_id: "x" }], deals: [] }, today)).toHaveLength(0);
   });
+  it("doesn't call a teammate's conversation unanswered when we can't see their side of it", () => {
+    const t = thread({ thread_id: "t1", owner_id: "m2", project_id: "d1", last_inbound_at: "2027-01-04T10:00:00Z", ask: "Could we mention the name sooner?" }); const deals = [deal({ id: "d1", brand: "Northwind", stage: "production" })];
+    const mailbox = { id: "m1", name: "Mo" };
+    expect(replyPlays({ ...base, threads: [t], deals, mailbox }, today)).toHaveLength(0);
+    expect(replyPlays({ ...base, threads: [{ ...t, owner_id: "m1" }], deals, mailbox }, today)).toHaveLength(1);
+    expect(replyPlays({ ...base, threads: [{ ...t, last_outbound_at: "2027-01-02T10:00:00Z" }], deals, mailbox }, today)[0].gaps).toEqual(["Whether it's been answered: only replies that copy Mo show up here"]);
+  });
+  it("leaves out a request with its own date, until that date is close", () => {
+    const t = thread({ thread_id: "t1", last_inbound_at: "2027-01-04T10:00:00Z", last_outbound_at: "2027-01-02T10:00:00Z", ask: "Please send her video in for approval by January 20th at the latest." });
+    expect(replyPlays({ ...base, threads: [t], deals: [] }, today)).toHaveLength(0);
+    expect(replyPlays({ ...base, threads: [{ ...t, last_inbound_at: "2027-01-13T10:00:00Z" }], deals: [] }, "2027-01-15")).toHaveLength(1);
+    expect(replyPlays({ ...base, threads: [{ ...t, ask: "Could you confirm by January 20th?" }], deals: [] }, today)).toHaveLength(1);
+  });
 });
 
 describe("renewals", () => {
@@ -217,7 +230,7 @@ describe("renewals", () => {
     expect(comebackPlays({ ...base, deals: [deal({ id: "1", brand: "Northwind", live_at: "2026-02-01", rate: 4000 }), deal({ id: "2", brand: "Northwind usage", live_at: "2026-04-01", rate: 500 })], threads: [], mailSince: "2026-11-20" }, today)[0]).toMatchObject({ amount: 4000 });
     // two waves are one brand
     expect(comebackPlays({ ...base, deals: [deal({ id: "1", brand: "Northwind Wave #1", live_at: "2026-04-01" }), deal({ id: "2", brand: "Northwind Wave #2", live_at: "2026-06-01" })], threads: [] }, today).map((p) => [p.title, p.why])).toEqual([["Go back to Northwind about Ana", "They booked Ana 2 times, the last in June 2026."]]);
-    expect(comebackPlays({ ...base, deals: [deal({ id: "1", brand: "Harbor", live_at: "2026-08-01" })], threads: [], mailSince: "2026-11-20" }, today)[0].why).toBe("They booked Ana once, in August 2026. No emails with them since at least Nov 20, 2026.");
+    expect(comebackPlays({ ...base, deals: [deal({ id: "1", brand: "Harbor", live_at: "2026-08-01" })], threads: [], mailSince: "2026-11-20" }, today)[0].why).toBe("They booked Ana once, in August 2026. No emails on record since at least Nov 20, 2026.");
   });
 });
 

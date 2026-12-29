@@ -9,7 +9,7 @@
 //
 // What these rules never do: guess a chance of closing, guess a budget, lower a price, or offer extra work.
 // An amount always carries where it came from (signed, offered in writing, last paid, our own ask) or it's left out.
-import { brandCore, brandSimilarity, crmKey, daysBetween, addDays, localDate, domainOf, normEmail, emailsIn, money, shortName, stripAccents, unquote, matchCreator, type RosterLite, type Stage } from "./crm";
+import { brandCore, brandSimilarity, crmKey, daysBetween, addDays, localDate, monthNear, domainOf, normEmail, emailsIn, money, shortName, stripAccents, unquote, matchCreator, type RosterLite, type Stage } from "./crm";
 
 export type PlayKind = "recover" | "renew" | "expand" | "acquire" | "grow";
 export const PLAY_KINDS: PlayKind[] = ["recover", "renew", "expand", "acquire", "grow"];
@@ -268,27 +268,35 @@ export function askIn(text: unknown): string | null {
   const hit = parts.find((x) => x.includes("?") && !CLOSER.test(x)) || parts.find((x) => ASKS.test(x) && !CLOSER.test(x));
   return hit ? (hit.length > 170 ? hit.slice(0, 167).replace(/\s+\S*$/, "") + "..." : hit) : null;
 }
+/** "Please send it by January 20th": a date to hit, not a question that's waiting. Only when that day is still over a week off. */
+const dueLater = (ask: string, today: string) => {
+  const m = ask.includes("?") ? null : ask.match(/\bby (?:the )?(?:end of )?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? (\d{1,2})(?:st|nd|rd|th)?\b/i); if (!m) return false;
+  const day = monthNear(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf(m[1].toLowerCase()) + 1, today, 0); return daysBetween(today, `${day.slice(0, 8)}${m[2].padStart(2, "0")}`) > 7;
+};
 /**
  * Conversations where the brand asked us something last and it's still our turn. Cold pitches to us aren't conversations:
  * we have to have written at least once, or there's a deal on it. No question in their email, no line on the list.
+ * Only one mailbox is read, so a teammate's conversation counts once we've seen them answer in it: without that, the
+ * silence is ours, not theirs.
  */
-export function replyPlays(i: { threads: PlayThread[]; deals: PlayDeal[]; creators: PlayCreator[]; ownerFallback: string }, today: string): PlaySpec[] {
+export function replyPlays(i: { threads: PlayThread[]; deals: PlayDeal[]; creators: PlayCreator[]; ownerFallback: string; mailbox?: { id: string; name: string } }, today: string): PlaySpec[] {
   const c = new Map(i.creators.map((x) => [x.id, x])); const deal = new Map(i.deals.map((d) => [d.id, d])); const out: PlaySpec[] = [];
   for (const t of i.threads) {
     if (!t.last_inbound_at || !t.roster_creator_id) continue;
     const who = c.get(t.roster_creator_id); if (!who?.active) continue;
     if (t.last_outbound_at && t.last_outbound_at >= t.last_inbound_at) continue;
     const d = t.project_id ? deal.get(t.project_id) : undefined;
-    if (!t.last_outbound_at && !d) continue;
+    const owner = t.owner_id || d?.owner_id || who.manager_id || i.ownerFallback, theirs = !!i.mailbox && owner !== i.mailbox.id;
+    if (!t.last_outbound_at && (!d || theirs)) continue;
     if (d && (d.offBooks || ["paid", "paid_out", "lost"].includes(d.stage))) continue;
     const brand = d ? brandCore(d.brand) : t.brand ? brandCore(t.brand) : ""; if (!brand) continue;
-    const waited = daysBetween(t.last_inbound_at.slice(0, 10), today); if (waited < 1 || waited > 21 || !t.ask) continue;
+    const waited = daysBetween(t.last_inbound_at.slice(0, 10), today); if (waited < 1 || waited > 21 || !t.ask || dueLater(t.ask, today)) continue;
     const open = d && ["negotiating", "booked", "production"].includes(d.stage) ? d : undefined;
     out.push({
-      dedupe_key: `reply:${t.thread_id}`, kind: "recover", owner_id: t.owner_id || d?.owner_id || who.manager_id || i.ownerFallback, roster_creator_id: who.id, project_id: d?.id || null, thread_id: t.thread_id, brand,
+      dedupe_key: `reply:${t.thread_id}`, kind: "recover", owner_id: owner, roster_creator_id: who.id, project_id: d?.id || null, thread_id: t.thread_id, brand,
       title: `Answer ${brand} about ${shortName(who.name)}`, why: `Waiting since ${dstr(t.last_inbound_at)}: "${t.ask}"`, due_on: today,
       amount: open?.rate ?? null, currency: open?.currency || "USD", amount_basis: open?.rate ? (open.booked_at ? "signed" : open.accepted_at ? "offered" : "asked") : "none",
-      facts: [{ text: `Their email: ${(t.subject || "no subject").replace(/^((re|fwd?)\s*:\s*)+/i, "").slice(0, 90)}`, date: t.last_inbound_at.slice(0, 10), url: t.url || null }], gaps: [],
+      facts: [{ text: `Their email: ${(t.subject || "no subject").replace(/^((re|fwd?)\s*:\s*)+/i, "").slice(0, 90)}`, date: t.last_inbound_at.slice(0, 10), url: t.url || null }], gaps: theirs ? [`Whether it's been answered: only replies that copy ${i.mailbox!.name} show up here`] : [],
     });
   }
   return out;
@@ -367,7 +375,7 @@ export function comebackPlays(i: { deals: PlayDeal[]; threads: PlayThread[]; cre
     const sea = (i.seasons || []).find((x) => brandSimilarity(x.brand, brand) >= 0.8); const busy = !!sea && sea.next90 >= 3 && sea.next90 / Math.max(1, sea.year) >= 0.35;
     const who = c.get(d.roster_creator_id)!, name = shortName(who.name), total = list.filter((x) => x.currency === d.currency).reduce((s, x) => s + (x.rate || 0), 0);
     const jobs = list.filter((x) => !addOn(x)), job = jobs[0] || d;
-    const seen = touch ? ` Last email ${dstr(touch, touch.slice(0, 4) !== today.slice(0, 4))}.` : i.mailSince ? ` No emails with them since at least ${dstr(i.mailSince, i.mailSince.slice(0, 4) !== today.slice(0, 4))}.` : "";
+    const seen = touch ? ` Last email on record ${dstr(touch, touch.slice(0, 4) !== today.slice(0, 4))}.` : i.mailSince ? ` No emails on record since at least ${dstr(i.mailSince, i.mailSince.slice(0, 4) !== today.slice(0, 4))}.` : "";
     cands.push({ d, list, at, cycle: !!ann || busy, spec: {
       dedupe_key: `comeback:${pairKey(who.id, d.brand)}`, kind: "renew", owner_id: d.owner_id || who.manager_id || i.ownerFallback, roster_creator_id: who.id, project_id: d.id, thread_id: d.thread_id || null, brand,
       title: `Go back to ${brand} about ${name}`,

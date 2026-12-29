@@ -3,7 +3,7 @@
 // Each pass works out the moves worth making (the rules are in the engine), opens the new ones, moves the ones the inbox
 // has moved, closes the ones that no longer apply, and marks a win when the contract is signed. It writes nothing to anyone.
 import {
-  replyPlays, termPlays, comebackPlays, expandPlays, acquirePlays, growPlays, wonBy, playFlow, inboxTwins, bookChecks, clashChecks, trackerCreators, askIn, logContact,
+  shortName, replyPlays, termPlays, comebackPlays, expandPlays, acquirePlays, growPlays, wonBy, playFlow, inboxTwins, bookChecks, clashChecks, trackerCreators, askIn, logContact,
   dealStage, offBooks, brandCore, addWorkdays, brandSimilarity, crmKey, normEmail, emailsIn, addDays, daysBetween, localDate, money, STAGE_LABEL,
   type PlaySpec, type PlayDeal, type PlayThread, type PlayCreator, type Term, type TrackerLite, type Spender, type LaneFit, type Rebook, type Season, type TwinDeal,
 } from "@creatorlens/engine";
@@ -27,6 +27,11 @@ export async function loadThreadRows(ctx: Ctx): Promise<(PlayThread & { first_at
   const url = await mailLink(ctx);
   const rows = await pages<any>((a, b) => ctx.sb.from("crm_threads").select("thread_id,roster_creator_id,project_id,owner_id,brand,counterpart,subject,messages,last_inbound_at,last_outbound_at,first_at,ask,ask_at").eq("org_id", ctx.orgId).order("thread_id").range(a, b));
   return rows.map((t) => ({ ...t, last_inbound_at: iso(t.last_inbound_at), last_outbound_at: iso(t.last_outbound_at), first_at: iso(t.first_at), url: url(t.thread_id) }));
+}
+/** A conversation tied to a deal goes by the deal's brand. The name read off the email can be the platform or the agency. */
+export function underDealName<T extends { project_id: string | null; brand: string | null }>(threads: T[], deals: Deal[]): T[] {
+  const deal = new Map(deals.map((d) => [d.id, d]));
+  return threads.map((t) => { const d = t.project_id ? deal.get(t.project_id) : undefined; return d?.brand && brandSimilarity(t.brand || "", d.brand) < 0.7 ? { ...t, brand: brandCore(d.brand) } : t; });
 }
 /** The same facts read back from the database have their keys in another order. */
 const text = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).filter(([, y]) => y != null).sort(([a], [b]) => a.localeCompare(b))) : x));
@@ -90,12 +95,13 @@ async function loadSpenders(ctx: Ctx): Promise<Spender[]> {
 
 export async function syncPlays(ctx: Ctx, deals: Deal[]): Promise<{ open: number; fresh: number }> {
   const now = new Date().toISOString();
-  const [terms, threads, trackerRaw, rows, { data: strat }] = await Promise.all([
+  const [terms, threadRows, trackerRaw, rows, { data: strat }] = await Promise.all([
     loadTerms(ctx), loadThreadRows(ctx),
     pages<TrackerLite>((a, b) => ctx.sb.from("tracker_rows").select("tab,brand_key,domain,date_sent,last_touch,sent_by,creator,contact_email,status,notes").eq("user_id", ctx.ownerId).order("id").range(a, b)),
     pages<PlayRow>((a, b) => ctx.sb.from("crm_plays").select(PLAY_COLS).eq("org_id", ctx.orgId).order("created_at").range(a, b)),
     ctx.sb.from("roster_creators").select("id,crm_strategy").eq("user_id", ctx.ownerId),
   ]);
+  const threads = underDealName(threadRows, deals);
   const tracker = trackerRaw.map((r) => ({ ...r, creator_ids: r.tab === "outreach" ? trackerCreators(r.creator, ctx.roster) : [] }));
   const asked = await readAsks(ctx, threads);
   const books = playDeals(deals); const creators: PlayCreator[] = ctx.roster.map((r) => ({ id: r.id, name: r.name, manager_id: r.manager_id, active: r.crm_status === "active" }));
@@ -112,7 +118,7 @@ export async function syncPlays(ctx: Ctx, deals: Deal[]): Promise<{ open: number
   const skip = (s: Pick<PlaySpec, "kind" | "brand" | "roster_creator_id" | "dedupe_key"> & { project_id?: string | null }) => byHand.some((r) => { if (r.project_id && r.project_id === s.project_id) return true; const same = r.roster_creator_id === s.roster_creator_id; return brandSimilarity(r.brand, s.brand) >= (same ? 0.7 : 0.75) && (same || ["expand", "acquire", "grow"].includes(s.kind) || s.dedupe_key.startsWith("comeback:")); });
   const renew = [...termPlays(base, ctx.today), ...comebackPlays({ ...base, seasons, mailSince, skip }, ctx.today)].filter((s) => !skip(s));
   let specs: PlaySpec[] = [
-    ...replyPlays(base, ctx.today).filter((s) => !skip(s)), ...renew, ...expandPlays({ ...base, fits, skip }, ctx.today), ...acquirePlays({ ...base, spenders, avoid, skip }, ctx.today),
+    ...replyPlays({ ...base, mailbox: { id: ctx.mailboxUserId, name: shortName(ctx.team.find((t) => t.id === ctx.mailboxUserId)?.name) || "the house inbox" } }, ctx.today).filter((s) => !skip(s)), ...renew, ...expandPlays({ ...base, fits, skip }, ctx.today), ...acquirePlays({ ...base, spenders, avoid, skip }, ctx.today),
     // going back to a brand and asking it for a longer agreement is one email
     ...growPlays({ ...base, rebooks, skip: (s) => skip(s) || renew.some((x) => x.roster_creator_id === s.roster_creator_id && brandSimilarity(x.brand, s.brand) >= 0.75) }, ctx.today),
   ].map((s) => (s.owner_id && team.has(s.owner_id) ? s : { ...s, owner_id: ctx.ownerId }));

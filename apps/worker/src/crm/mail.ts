@@ -8,7 +8,7 @@
 // Read-only: nothing is sent, labelled, or marked read.
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  shortName, parseWise, parseIcs, parseOffer, unquote, acceptanceSignal, isOfferSubject, subjectBrand, findCreators, matchCreator, brandSimilarity, dealStage, dealForEvent,
+  shortName, parseWise, settledBy, parseIcs, parseOffer, unquote, acceptanceSignal, isOfferSubject, subjectBrand, findCreators, matchCreator, brandSimilarity, dealStage, dealForEvent,
   normEmail, emailsIn, domainOf, crmKey, money, occurrences, cleanSubject, askIn, STAGE_LABEL, type CrmEventKind, type EventPayload,
 } from "@creatorlens/engine";
 import { googleToken, gmailList, gmailMessage, header, bodyText, calendarText, firstLink, GmailError } from "./google";
@@ -99,6 +99,16 @@ async function onWise(ctx: Ctx, deals: Deal[], m: Mail): Promise<string> {
     await logEvent(ctx, { source: "wise", ref: `wise:in:${w.transferId || m.id}`, kind: "payment_in", status: "pending", summary, payload: { ...payload, candidates: cands }, url: m.url, at: m.at, brand: alias?.brand || null });
     return "wise_in";
   }
+  // our own "money's been sent" email. Creators are often paid through a company, so once someone confirms whose it is, it's remembered.
+  if (w.type === "sent") {
+    const { data: alias } = await ctx.sb.from("crm_aliases").select("roster_creator_id").eq("org_id", ctx.orgId).eq("kind", "payee").eq("key", crmKey(w.payee)).maybeSingle();
+    const to = (alias?.roster_creator_id && ctx.rosterById.get(alias.roster_creator_id)) || matchCreator(w.payee, ctx.roster);
+    const hit = settledBy(deals.filter((d) => dealStage(d) === "paid" && !d.paid_at && (!d.currency || d.currency === w.currency) && (!to || d.roster_creator_id === to.id)), w.amount);
+    const payload = { amount: w.amount, currency: w.currency, payee: w.payee };
+    if (to) for (const d of hit) await applyEvent(ctx, deals, { kind: "payout", payload, deal: d, rosterId: to.id, brand: d.brand, ownerId: null, source: "wise", ref: `wise:sent:${w.transferId || m.id}:${d.id}`, summary: `${money(w.amount, w.currency)} sent to ${shortName(to.name)}${hit.length > 1 ? `, covering ${hit.length} jobs` : ""}`, url: m.url, at: m.at, create: false });
+    else if (hit.length === 1) await logEvent(ctx, { source: "wise", ref: `wise:sent:${w.transferId || m.id}`, kind: "payout", status: "pending", rosterId: hit[0].roster_creator_id, brand: hit[0].brand, summary: `${money(w.amount, w.currency)} sent to ${w.payee}`, payload: { ...payload, candidates: [hit[0].id] }, url: m.url, at: m.at });
+    return hit.length ? "wise_out" : "skip";
+  }
   // a creator's copy of "You got paid by <us>": the payout for one of their deals
   const self: string[] = ctx.settings.self_payers || [];
   const payer = m.subject.replace(/^you got paid by\s*/i, "");
@@ -109,6 +119,9 @@ async function onWise(ctx: Ctx, deals: Deal[], m: Mail): Promise<string> {
   if (!who) return "skip";
   const mine = dealsOf(deals, who.id).filter((d) => !d.paid_at && ["paid", "invoiced", "live", "production", "booked"].includes(dealStage(d)) && (!d.currency || d.currency === w.currency));
   const byAmount = mine.filter((d) => d.fee != null && near(w.amount, d.fee));
+  // our own copy of the same transfer usually lands first, and then there's nothing left to settle
+  const just = dealsOf(deals, who.id).filter((d) => d.paid_at && Math.abs(new Date(d.paid_at).getTime() - new Date(m.at).getTime()) <= 4 * 864e5);
+  if (!byAmount.length && settledBy(just, w.amount).length) return "wise_out";
   const byRef = mine.filter((d) => !!w.reference && brandSimilarity(w.reference, d.brand) >= 0.7);
   const both = byAmount.filter((d) => byRef.includes(d));
   const pick = both.length === 1 ? both[0] : !both.length && byAmount.length === 1 ? byAmount[0] : null;
