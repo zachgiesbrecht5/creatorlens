@@ -24,6 +24,7 @@ export function ContactCard({ brandId, brand, creator, roster, info, expanded, o
   const [rosterId, setRosterId] = useState<string>((preferRoster && roster.find((r) => r.id === preferRoster)?.id) || roster[0]?.id || "");
   const [drafting, setDrafting] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; msg: string; link?: string } | null>(null);
+  const [stop, setStop] = useState<{ lines: { level: string; text: string; url?: string | null }[]; hard: boolean } | null>(null);
   const [manual, setManual] = useState("");
 
   if (!info) return <button className="num text-[11px] text-dim hover:text-accent" onClick={onLoad}>hover for contact</button>;
@@ -33,11 +34,11 @@ export function ContactCard({ brandId, brand, creator, roster, info, expanded, o
   const lastPitch = info.history[0];
   const pitched = roster.find((r) => r.id === rosterId);
 
-  async function draft() {
-    setDrafting(true); setResult(null);
+  async function draft(anyway = false) {
+    setDrafting(true); setResult(null); setStop(null);
     const r = await fetch("/api/draft", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ brandId, creatorId: creator.id || null, rosterCreatorId: rosterId, contactId: contact?.id, launch: launch || null, toEmail: (contact?.email && !contact.email.startsWith("no-email:") ? contact.email : "") || manual }),
+      body: JSON.stringify({ brandId, creatorId: creator.id || null, rosterCreatorId: rosterId, contactId: contact?.id, launch: launch || null, anyway, toEmail: (contact?.email && !contact.email.startsWith("no-email:") ? contact.email : "") || manual }),
     });
     const j = await r.json();
     setDrafting(false);
@@ -46,6 +47,7 @@ export function ContactCard({ brandId, brand, creator, roster, info, expanded, o
       setResult({ ok: true, msg: w ? "Opened in Gmail. Review, then send or close (Gmail keeps the draft)." : "Pop-up blocked.", link: w ? undefined : j.link });
       return;
     }
+    if (r.status === 409 && j.check) { setStop({ lines: j.check, hard: !!j.hard }); return; }
     if (r.status === 402) { setResult({ ok: false, msg: "You're out of pitch drafts on the free plan.", link: "/pricing" }); return; }
     setResult(r.ok ? { ok: true, msg: "Draft is in your Gmail Drafts folder.", link: j.link } : { ok: false, msg: j.error || "Draft failed" });
   }
@@ -120,13 +122,19 @@ export function ContactCard({ brandId, brand, creator, roster, info, expanded, o
               {roster.map((r) => <option key={r.id} value={r.id}>{r.name}{r.handle ? ` (${r.handle.replace(/^@/, "@")})` : ""}</option>)}
             </select>
           ) : null}
-          <button className="btn-primary !px-3.5 !py-1.5 !text-[12px]" disabled={drafting || info.excluded || !rosterId || (!contact?.email && !manual)} onClick={draft}>
+          <button className="btn-primary !px-3.5 !py-1.5 !text-[12px]" disabled={drafting || info.excluded || !rosterId || (!contact?.email && !manual)} onClick={() => draft()}>
             {drafting ? "Writing…" : `Pitch ${pitched?.name || "creator"} to ${brand}`}
           </button>
           {result && (
             <span className={`font-mono text-[11px] ${result.ok ? "text-ok" : "text-bad"}`}>
               {result.msg} {result.link && <a className="underline" href={result.link} target="_blank" rel="noreferrer">open</a>}
             </span>
+          )}
+          {stop && (
+            <div className="w-full rounded-md border border-warn/30 bg-warnSoft px-3 py-2 text-[12px] text-fg" role="alert">
+              <ul className="space-y-1">{stop.lines.map((l, i) => <li key={i}>{l.url ? <a className="underline" href={l.url} target="_blank" rel="noreferrer">{l.text}</a> : l.text}</li>)}</ul>
+              {!stop.hard && <button className="mt-2 underline" disabled={drafting} onClick={() => draft(true)}>I&apos;ve read this, draft it anyway</button>}
+            </div>
           )}
         </div>
       )}

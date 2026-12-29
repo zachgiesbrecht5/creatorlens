@@ -52,3 +52,13 @@ export function Alerts() {
     </div>
   );
 }
+
+const Bell = () => <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 11V7.2a4 4 0 018 0V11l1.2 1.6H2.8L4 11z" /><path d="M6.6 14.2a1.5 1.5 0 002.8 0" /></svg>;
+/** The bell, and the panel behind it. */
+export function AlertsButton() {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" className="icon-btn" aria-expanded={open} aria-label="Phone alerts" title="Phone alerts" onClick={() => setOpen((v) => !v)}><Bell /></button>
+    {open && <div className="alerts-wide"><Alerts /></div>}
+  </>;
+}

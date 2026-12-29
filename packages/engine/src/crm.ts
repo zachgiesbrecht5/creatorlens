@@ -373,12 +373,14 @@ export function parseProjectTracker(values: string[][], todayIso: string): Track
     const liveText = g(c.live).replace(/\s+/g, " ");
     const due_at = parseSheetDate(g(c.due)), go_live_at = parseSheetDate(liveText);
     const months = monthsIn(monthText); const yr = monthText.match(/\b(20\d{2})\b/)?.[1];
+    const status = trackerStatus(g(c.progress), g(c.stage));
+    // a month with no year: near its own dates if it has any, and never ahead of today once the job is paid
     const projectMonth = !months.length ? (due_at || go_live_at ? (due_at || go_live_at)!.slice(0, 7) + "-01" : null)
-      : yr ? ym(Number(yr), months[0]) : monthNear(months[0], due_at || go_live_at || todayIso, due_at || go_live_at ? 3 : 8);
+      : yr ? ym(Number(yr), months[0]) : monthNear(months[0], due_at || go_live_at || todayIso, due_at || go_live_at ? 3 : status === "paid" ? 11 : 8);
     out.push({
       key, brand, monthText, projectMonth,
       title: monthText ? `${monthText} ${yr ? "" : projectMonth ? projectMonth.slice(0, 4) : ""}`.trim() : null,
-      deliverables: g(c.deliv) || null, status: trackerStatus(g(c.progress), g(c.stage)), due_at, go_live_at,
+      deliverables: g(c.deliv) || null, status, due_at, go_live_at,
       fee: parseMoney(g(c.net)), brand_rate: parseMoney(g(c.rate)),
       notes: [liveText, g(c.notes)].filter((x) => x && !/HERE\.?$/i.test(x) && !parseSheetDate(x)).join(" · ").slice(0, 400) || null,
     });

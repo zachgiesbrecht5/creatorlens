@@ -107,7 +107,7 @@ export async function loadCrm(me: CrmUser): Promise<CrmData> {
   }));
   const now = Date.now();
   const nudges: NudgeView[] = (nud || []).filter((n) => (me.admin || n.user_id === me.id) && (!n.snoozed_until || new Date(n.snoozed_until).getTime() < now)).map((n) => ({
-    id: n.id, kind: n.kind, title: n.title, detail: n.detail, severity: n.severity, projectId: n.project_id, creatorId: n.roster_creator_id, userName: person.get(n.user_id)?.first || null, mine: n.user_id === me.id, created_at: n.created_at,
+    id: n.id, kind: n.kind, title: n.title, detail: n.detail, severity: n.severity, projectId: n.project_id, creatorId: n.roster_creator_id, userId: n.user_id, userName: person.get(n.user_id)?.first || null, mine: n.user_id === me.id, created_at: n.created_at,
   }));
   const s = me.settings;
   const settled = new Set<string>([...((s.sheets_ignored as string[]) || []), ...((s.sheets_matched as string[]) || [])]);

@@ -71,6 +71,19 @@ export async function gmailThread(token: string, id: string): Promise<any | null
   catch (e) { if (!(e instanceof GmailError) || e.status !== 400) throw e; r = await gget(url, token); }      // the trimmed read was refused: take the whole thread instead
   return r.ok ? r.json() : null;
 }
+/** Every saved draft in the mailbox: its id, and the id of the message inside it, which changes each time it's edited. */
+export async function gmailDrafts(token: string, cap = 2000): Promise<{ id: string; messageId: string; threadId: string }[] | null> {
+  const out: { id: string; messageId: string; threadId: string }[] = []; let page = "";
+  for (let i = 0; i < 8 && out.length < cap; i++) {
+    const r = await gget(`https://gmail.googleapis.com/gmail/v1/users/me/drafts?maxResults=500${page ? `&pageToken=${page}` : ""}`, token);
+    if (!r.ok) return null;
+    const j = (await r.json()) as any;
+    for (const d of j.drafts || []) if (d.message?.id) out.push({ id: d.id, messageId: d.message.id, threadId: d.message.threadId });
+    if (!j.nextPageToken) return out;
+    page = j.nextPageToken;
+  }
+  return out;
+}
 export async function gmailAttachment(token: string, messageId: string, attachmentId: string): Promise<string | null> {
   const r = await gget(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${messageId}/attachments/${attachmentId}`, token);
   if (!r.ok) return null;

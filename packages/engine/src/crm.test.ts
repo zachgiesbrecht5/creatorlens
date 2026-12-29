@@ -508,6 +508,11 @@ describe("a creator's project tracker", () => {
     expect(out[2]).toMatchObject({ projectMonth: "2026-11-01", title: "November 23rd 2026", brand_rate: null });
     expect(out[3]).toMatchObject({ projectMonth: "2026-01-01", title: "January 2026" });
   });
+  it("never puts a paid job in a month that hasn't happened", () => {
+    const row = (progress: string) => parseProjectTracker([rows[0], ["Boot Co", "March", "1x Reel", "", "", "", progress, "$5,000", "$4,000", ""]], "2026-12-28")[0];
+    expect(row("Paid")).toMatchObject({ projectMonth: "2026-03-01", title: "March 2026" });
+    expect(row("In progress")).toMatchObject({ projectMonth: "2027-03-01" });
+  });
 });
 
 describe("a deal is booked when its contract is signed", () => {

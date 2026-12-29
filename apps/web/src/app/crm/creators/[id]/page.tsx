@@ -1,10 +1,13 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { crmUser, loadCrm, loadCalls, loadThreads, sums } from "@/lib/crm";
-import { STAGES, STAGE_LABEL, dealNote, money, monthName, day, dayTime, type DealView } from "@/lib/crm-format";
+import { addDays, type Term } from "@creatorlens/engine";
+import { crmUser, loadCrm, loadCalls, loadThreads, sums, usdCad } from "@/lib/crm";
+import { STAGES, STAGE_LABEL, dealNote, money, monthName, day, dayTime, type DealView, type PlanLine, type Strategy } from "@/lib/crm-format";
 import { CrmTop, Face, Tag } from "@/components/crm/bits";
 import { ManagerPick } from "@/components/crm/GoalEdit";
 import { ReviewForm } from "@/components/crm/PlanEdit";
+import { PlayList } from "@/components/crm/PlayList";
+import { inOrder, loadPlays, loadTerms, nextWorkday } from "@/lib/crm-today";
 import { supabaseAdmin } from "@/lib/supabase";
 import { planSettings, type Review } from "@/lib/crm-plan";
 import { quarterMonths } from "@/lib/crm-plan-data";
@@ -12,7 +15,25 @@ import { quarterMonths } from "@/lib/crm-plan-data";
 const monthsAround = (today: string, back: number, ahead: number) => Array.from({ length: back + ahead + 1 }, (_, i) => new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1 - back + i, 1)).toISOString().slice(0, 7));
 const monthOf = (d: DealView) => (d.project_month || d.due_at || d.go_live_at || "").slice(0, 7);
 
-// One creator: their year as twelve bars, their open deals, and the money, calls and threads beside them.
+/** The quarter's plan: a sentence, then what it rests on. Dates and closed categories come from the agreements on file, so they stay current. */
+function Q1({ plan, terms, today, first }: { plan: Strategy; terms: (Term & { ends_note?: string | null })[]; today: string; first: string }) {
+  const until = (t: Term & { ends_note?: string | null }) => (t.ends_on ? `until ${day(t.ends_on, t.ends_on.slice(0, 4) !== today.slice(0, 4))}` : t.ends_note || "no end date found");
+  const src = (t: Term) => (t.basis === "signed" ? "" : t.basis === "draft" ? ", draft agreement" : ", from emails");
+  const closed: PlanLine[] = terms.filter((t) => t.kind === "exclusivity" && (!t.ends_on || t.ends_on >= today)).sort((a, b) => String(a.ends_on || "9").localeCompare(String(b.ends_on || "9"))).map((t) => ({ text: `${t.what}, ${until(t)} (${t.brand}${src(t)})`, url: t.source_url }));
+  const rights: PlanLine[] = terms.filter((t) => t.kind === "usage" && (!t.ends_on || (t.ends_on >= addDays(today, -30) && t.ends_on <= addDays(today, 120)))).sort((a, b) => String(a.ends_on || "9").localeCompare(String(b.ends_on || "9"))).map((t) => ({ text: `${t.brand}: ${t.what.replace(/^./, (c) => c.toLowerCase())}, ${t.ends_on && t.ends_on < today ? `ended ${day(t.ends_on)}` : until(t)}`, url: t.source_url }));
+  const rows: [string, PlanLine[] | undefined][] = [["Wants", plan.goals], ["Dates", plan.dates], ["Audience", plan.audience], ["What works", plan.works], ["Sell", plan.sell], ["Closed to", closed], ["Ads running", rights], ["Stay away", plan.avoid], [`Ask ${first}`, plan.ask?.map((text) => ({ text }))]];
+  const shown = rows.filter(([, l]) => l?.length) as [string, PlanLine[]][];
+  if (!plan.line && !shown.length) return null;
+  return (
+    <section className="sec q1">
+      <div className="sec-head"><h2>{plan.quarter || "This quarter"}</h2>{plan.updated_at && <span className="count">Written {day(plan.updated_at)}</span>}</div>
+      {plan.line && <p className="q1-line">{plan.line}</p>}
+      <dl>{shown.map(([k, l]) => [<dt key={k}>{k}</dt>, <dd key={k + "d"}>{l.map((x, i) => <p key={i}>{x.url ? <a href={x.url} target="_blank" rel="noreferrer">{x.text}</a> : x.text}{x.date ? <time> {day(x.date)}</time> : null}</p>)}</dd>])}</dl>
+    </section>
+  );
+}
+
+// One creator: their year as twelve bars, the quarter's plan and its moves, their open deals, and the money, calls and threads beside them.
 export default async function CreatorPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const me = await crmUser(); if (!me) redirect("/");
@@ -20,11 +41,13 @@ export default async function CreatorPage({ params }: { params: Promise<{ id: st
   const c = data.creators.find((x) => x.id === id);
   if (!c || (!me.admin && c.managerId !== me.id)) notFound();
   const now = new Date();
-  const [calls, threads, rev] = await Promise.all([
+  const [calls, threads, rev, plays, terms] = await Promise.all([
     loadCalls(me, new Date(now.getTime() - 45 * 864e5), new Date(now.getTime() + 30 * 864e5), { creatorId: c.id, creators: data.creators, people: data.people }),
     loadThreads(me, c.id, data.people),
-    supabaseAdmin().from("roster_creators").select("crm_review").eq("id", c.id).maybeSingle(),
+    supabaseAdmin().from("roster_creators").select("crm_review,crm_strategy").eq("id", c.id).maybeSingle(),
+    loadPlays(me, data, { creatorId: c.id }), loadTerms(me.orgId, c.id),
   ]);
+  const plan1 = (rev.data?.crm_strategy || {}) as Strategy; const moves = inOrder(plays.filter((p) => p.status === "open" || p.status === "waiting"), me.today, usdCad(me).rate);
   const review = (rev.data?.crm_review || {}) as Review;
   const deals = data.deals.filter((d) => d.creatorId === c.id && d.stage !== "lost");
   const real = deals.filter((d) => d.stage !== "negotiating");
@@ -76,8 +99,15 @@ export default async function CreatorPage({ params }: { params: Promise<{ id: st
             ); })}
           </div>
 
+          {c.active && <Q1 plan={plan1} terms={terms} today={me.today} first={c.first} />}
+          {moves.length > 0 && (
+            <section className="sec">
+              <div className="sec-head"><h2>Next moves</h2><span className="count">{moves.length}</span>{moves.length > 6 && <div className="tools"><Link className="text-btn" href={`/crm/queue?creator=${c.id}`}>All of them</Link></div>}</div>
+              <PlayList plays={moves.slice(0, 6)} people={data.people} admin={me.admin} owners={me.admin} dates={{ tomorrow: nextWorkday(me.today, 1), week: nextWorkday(me.today, 5) }} />
+            </section>
+          )}
           <section className="sec">
-            <div className="sec-head"><h2>Open</h2><span className="count">{open.length || "Nothing open"}</span></div>
+            <div className="sec-head"><h2>Open deals</h2><span className="count">{open.length || "None"}</span></div>
             {open.length > 0 && <div className="stack">{open.map((d) => <Row key={d.id} d={d} />)}</div>}
           </section>
 

@@ -5,6 +5,7 @@
 // normalized name and by email domain. Column layout follows Rootfor's sheet
 // (first unlabeled column = brand) but is detected from headers when present.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { parseExclusions } from "@creatorlens/engine";
 
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), "[tracker]", ...a);
 const key = (s: string) => String(s || "").toLowerCase().replace(/\b(the|inc|llc|ltd|co|corp|company)\b/g, "").replace(/[^a-z0-9]/g, "");
@@ -40,20 +41,25 @@ export async function syncTrackers(sb: SupabaseClient): Promise<number> {
     const tabs = await tabNames(token, u.tracker_sheet_id);
     if (!tabs.length) { await sb.from("profiles").update({ tracker_note: "Could not open the sheet: reconnect Gmail to grant the sheet permission, and check the link", tracker_synced_at: new Date().toISOString() }).eq("id", u.id); continue; }
     const rows: any[] = [];
-    const logTabs = tabs.filter((t) => /outreach|log|sent|pitch/i.test(t)); const exTabs = tabs.filter((t) => /exclu|do not|dnc|blacklist/i.test(t));
+    const logTabs = tabs.filter((t) => /outreach|log|sent|pitch/i.test(t)); const exTabs = tabs.filter((t) => /exc?lus|exclud|do not|dnc|blacklist/i.test(t));
     for (const tab of [...logTabs, ...exTabs]) {
       const kind = exTabs.includes(tab) ? "exclude" : "outreach";
       const values = await readTab(token, u.tracker_sheet_id, tab); if (!values?.length) continue;
+      if (kind === "exclude") {
+        const listed = parseExclusions(values);
+        for (const r of listed) rows.push({ user_id: u.id, tab: kind, brand: r.brand, brand_key: key(r.brand.replace(/\s*\([^)]*\)\s*$/, "")), domain: r.domain, date_sent: null, last_touch: null, sent_by: null, creator: r.creator, contact_email: r.contact_email, status: r.status, notes: r.replied ? `Last replied ${r.replied}` : null });
+        if (listed.length) continue;        // a plain list with no headings falls through and is read by position
+      }
       // header detection: find the row that mentions a date/brand column; default to Rootfor layout
       const hdrIdx = values.findIndex((r) => r.some((c) => /date sent|sent by|brand/i.test(String(c))));
       const hdr = (hdrIdx >= 0 ? values[hdrIdx] : []).map((c) => String(c).toLowerCase());
       const col = (names: RegExp, fallback: number) => { const i = hdr.findIndex((h) => names.test(h)); return i >= 0 ? i : fallback; };
-      const cBrand = col(/^brand|company/, 0), cDate = col(/date sent|^date$/, 1), cBy = col(/sent by|sender/, 2), cCreator = col(/creator|talent/, 3), cEmail = col(/email/, 4), cStatus = col(/status|result/, 7), cNotes = col(/note/, 11);
+      const cBrand = col(/^brand|company/, 0), cDate = col(/date sent|^date$/, 1), cBy = col(/sent by|sender/, 2), cCreator = col(/creator|talent/, 3), cEmail = col(/email/, 4), cStatus = col(/status|result/, 7), cNotes = col(/note/, 11), cAgain = hdr.map((h, i) => (/^follow[- ]?up \d/.test(h) ? i : -1)).filter((i) => i >= 0);
       for (let i = hdrIdx + 1; i < values.length; i++) {
         const r = values[i]; const brand = String(r[cBrand] || "").trim(); if (!brand || brand.length > 80) continue;
         const date = toDate(String(r[cDate] || ""));
         if (kind === "outreach" && !date) continue;   // banners, header repeats, CHECK markers
-        rows.push({ user_id: u.id, tab: kind, brand, brand_key: key(brand), domain: domainOf(String(r[cEmail] || "")), date_sent: date, sent_by: String(r[cBy] || "").trim() || null, creator: String(r[cCreator] || "").trim() || null, contact_email: String(r[cEmail] || "").trim() || null, status: String(r[cStatus] || "").trim() || null, notes: String(r[cNotes] || "").trim().slice(0, 300) || null });
+        rows.push({ user_id: u.id, tab: kind, brand, brand_key: key(brand), domain: domainOf(String(r[cEmail] || "")), date_sent: date, last_touch: [date, ...cAgain.map((i) => toDate(String(r[i] || "")))].filter(Boolean).sort().pop() || null, sent_by: String(r[cBy] || "").trim() || null, creator: String(r[cCreator] || "").trim() || null, contact_email: String(r[cEmail] || "").trim() || null, status: String(r[cStatus] || "").trim() || null, notes: String(r[cNotes] || "").trim().slice(0, 300) || null });
       }
     }
     const outreachCount = rows.filter((r) => r.tab === "outreach").length;

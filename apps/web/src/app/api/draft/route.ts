@@ -3,8 +3,9 @@ import Anthropic from "@anthropic-ai/sdk";
 import { currentProfile, currentAccess, canSeeCreator, supabaseAdmin } from "@/lib/supabase";
 import { track, alert } from "@/lib/track";
 import { googleAccessToken, createGmailDraft, bodyToHtml } from "@/lib/gmail";
+import { checkOutreach, houseOf, HARD_STOPS } from "@/lib/crm-check";
 
-// POST { brandId, creatorId, rosterCreatorId, contactId?, toEmail }
+// POST { brandId, creatorId, rosterCreatorId, contactId?, toEmail, anyway? }
 // creatorId       = the scanned creator whose deal with this brand is the PROOF
 // rosterCreatorId = the user's own creator being PITCHED
 // 1. gather evidence (brand x scanned creator, who else the brand books)
@@ -47,6 +48,15 @@ export async function POST(req: NextRequest) {
   if (!brand || !creator) return NextResponse.json({ error: "Missing brand or creator" }, { status: 404 });
   const { admin: seesAll } = await currentAccess();
   if (!(await canSeeCreator(profile.id, seesAll, creator as any))) return NextResponse.json({ error: "Scan this creator first to draft from their deals." }, { status: 403 });
+
+  // The house team's safety check, before a credit is spent or a word is written. A stop comes back with its reasons;
+  // `anyway` is a person saying they've read them, and even that can't pitch someone who has left or write to a dead address.
+  const house = await houseOf(profile.org_id);
+  if (house) {
+    const c = await checkOutreach(house, { brand: brand.name, creator: mine.handle || mine.name, email: toEmail });
+    const lines = "error" in c ? [] : c.lines; const hard = lines.some((l) => HARD_STOPS.includes(l.code));
+    if (hard || (!body.anyway && lines.some((l) => l.level === "stop"))) return NextResponse.json({ error: lines.filter((l) => l.level === "stop")[0].text, check: lines, hard }, { status: 409 });
+  }
 
   const { data: ok } = await admin.rpc("spend_credit", { p_user: profile.id, p_kind: "draft", p_reason: "draft", p_ref: `${brand.name}:${mine.handle || mine.name}` });
   if (!ok) { track(profile.id, "draft_locked", { brand: brand.name }); return NextResponse.json({ error: "Out of draft credits" }, { status: 402 }); }

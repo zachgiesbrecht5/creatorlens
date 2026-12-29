@@ -9,7 +9,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
   parseWise, parseIcs, parseOffer, unquote, acceptanceSignal, isOfferSubject, subjectBrand, findCreators, matchCreator, brandSimilarity, dealStage, dealForEvent,
-  normEmail, emailsIn, domainOf, crmKey, money, occurrences, cleanSubject, STAGE_LABEL, type CrmEventKind, type EventPayload,
+  normEmail, emailsIn, domainOf, crmKey, money, occurrences, cleanSubject, askIn, STAGE_LABEL, type CrmEventKind, type EventPayload,
 } from "@creatorlens/engine";
 import { googleToken, gmailList, gmailMessage, header, bodyText, calendarText, firstLink, GmailError } from "./google";
 import { type Ctx, type Deal, applyEvent, logEvent, patchDeal, saveSettings, log } from "./store";
@@ -218,6 +218,8 @@ async function touchThread(ctx: Ctx, deals: Deal[], m: Mail, creators: string[],
   await ctx.sb.from("crm_threads").upsert({
     org_id: ctx.orgId, thread_id: m.threadId, roster_creator_id: rosterId, project_id: projectId, owner_id: t?.owner_id || ownerOf(ctx, m), brand: b, brand_key: b ? crmKey(b) : null,
     counterpart: domainOf(outside), subject: cleanSubject(m.subject).slice(0, 200), messages: (t?.messages || 0) + 1, updated_at: m.at, ...(m.sent ? { last_outbound_at: m.at } : { last_inbound_at: m.at }), ...(t ? {} : { first_at: m.at }),
+    // what the brand is waiting to hear, if their email asks for something. Any answer from our side, the creator's included, settles it
+    ask: m.sent || theirs.has(normEmail(m.fromEmail)) ? null : askIn(m.fresh), ask_at: m.at,
   }, { onConflict: "org_id,thread_id" });
   const deal = projectId ? deals.find((d) => d.id === projectId) : null;
   if (deal && (!deal.last_activity_at || deal.last_activity_at < m.at)) await patchDeal(ctx, deal, { last_activity_at: m.at, ...(deal.thread_id ? {} : { thread_id: m.threadId }) });
@@ -394,9 +396,14 @@ export async function readMailbox(ctx: Ctx, deals: Deal[]): Promise<number> {
   for (let i = 0; i < verdicts.length; i += 200) await ctx.sb.from("crm_mail_seen").upsert(verdicts.slice(i, i + 200).map((v) => ({ ...v, org_id: ctx.orgId, seen_at: new Date().toISOString() })), { onConflict: "org_id,message_id" });
   const caughtUp = left <= 0 && !stopped;
   const behind = now - end > 3600e3;
+  // Brand emails the model hasn't read yet. Counted from the store, not from this pass: while the account is out of credit most
+  // passes have nothing new to read, and the page used to say "up to date" with hundreds of emails still waiting.
+  const { count: waiting } = await ctx.sb.from("crm_mail_seen").select("message_id", { count: "exact", head: true }).eq("org_id", ctx.orgId).eq("verdict", "model_later");
+  const refusedAt = modelPaused() ? new Date().toISOString() : done.size ? null : ctx.settings.model_refused_at || null;
+  const noCredit = !!refusedAt && now - new Date(refusedAt).getTime() < 36 * 3600e3;
   if (!stopped) await saveSettings(ctx, {
-    ...stamp, ...(caughtUp ? { mail_cursor: end } : {}),
-    mail_note: !client ? "Reading mail without the model (no API key): offers, payments and calls only." : pending.length && done.size < pending.length ? (modelPaused() ? `${pending.length - done.size} brand emails are waiting: the Anthropic account is out of credit. Offers, payments and calls are still read.` : "Brand threads are waiting on today's reading budget; offers, payments and calls are up to date.") : behind || left > 0 ? `Catching up: read through ${new Date(caughtUp ? end : cursor).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: ctx.tz })}` : null,
+    ...stamp, ...(caughtUp ? { mail_cursor: end } : {}), model_refused_at: refusedAt, mail_waiting: waiting || 0,
+    mail_note: !client ? "Reading mail without the model (no API key): offers, payments and calls only." : waiting ? (noCredit ? `${waiting} brand emails haven't been read: the Anthropic account is out of credit. Offers, payments and calls are still read.` : `${waiting} brand emails are waiting on today's reading budget. Offers, payments and calls are up to date.`) : behind || left > 0 ? `Catching up: read through ${new Date(caughtUp ? end : cursor).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: ctx.tz })}` : null,
   });
   const read = Object.values(tally).reduce((a, b) => a + b, 0);
   if (todo.length) log("mail", JSON.stringify({ window: [new Date(cursor).toISOString(), new Date(end).toISOString()], listed: ids.length, read, left, tally, moved, ...(stopped ? { stopped: true } : {}) }));

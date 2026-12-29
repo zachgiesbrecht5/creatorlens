@@ -45,7 +45,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 </>
               ) : profile ? (
                 <>
-                  {insider && <NavLink href="/crm">Deals</NavLink>}
+                  {insider && <NavLink href="/crm/today">Deals</NavLink>}
                   <NavLink href="/">Print</NavLink>
                   <NavLink href="/brands">Brands</NavLink>
                   <NavLink href="/creators">My creators</NavLink>

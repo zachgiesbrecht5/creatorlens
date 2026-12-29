@@ -25,7 +25,7 @@ export type PendingView = {
   id: string; kind: string; summary: string; brand: string | null; creatorId: string | null; creatorName: string | null; occurred_at: string; url: string | null;
   payload: Record<string, any>; candidates: { id: string; label: string }[]; ownerName: string | null;
 };
-export type NudgeView = { id: string; kind: string; title: string; detail: string | null; severity: number; projectId: string | null; creatorId: string | null; userName: string | null; mine: boolean; created_at: string };
+export type NudgeView = { id: string; kind: string; title: string; detail: string | null; severity: number; projectId: string | null; creatorId: string | null; userId: string; userName: string | null; mine: boolean; created_at: string };
 export type Person = { id: string; name: string; first: string; admin: boolean; avatar: string | null };
 export type CreatorLite = { id: string; name: string; first: string; handle: string | null; avatar: string | null; managerId: string | null; active: boolean };
 
@@ -48,3 +48,32 @@ export const monthName = (iso: string | null | undefined, long = false) => (iso 
 export const timeOf = (iso: string, tz?: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz });
 export const dayTime = (iso: string, tz?: string) => new Date(iso).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: tz });
 export const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+
+// ── the revenue queue ─────────────────────────────────────────────────────
+export type PlayKind = "recover" | "renew" | "expand" | "acquire" | "grow";
+export const PLAY_KINDS: PlayKind[] = ["recover", "renew", "grow", "expand", "acquire"];
+export const KIND_LABEL: Record<PlayKind, string> = { recover: "Answer and close", renew: "Bring back", grow: "Make it bigger", expand: "Introduce someone new", acquire: "New brands" };
+export const KIND_HINT: Record<PlayKind, string> = { recover: "They're waiting on us", renew: "They've paid before", grow: "Same buyer, one larger agreement", expand: "They know us, not this creator", acquire: "Paying creators like ours right now" };
+/** Where a figure on the queue comes from. Nothing on it is an estimate, so every amount says who wrote it down. */
+export const BASIS_LABEL: Record<string, string> = { signed: "signed", offered: "their offer", contract_price: "price in the contract", last_paid: "last paid", asked: "our ask", none: "" };
+export const CREATOR_OK: Record<string, string> = { unknown: "Not asked", asked: "Asked, no answer yet", yes: "Yes", no: "No", not_needed: "No need to ask" };
+export type PlayStatus = "open" | "waiting" | "won" | "lost" | "dropped" | "cleared";
+export type PlayView = {
+  id: string; kind: PlayKind; origin: string; title: string; why: string | null; brand: string; creatorId: string | null; creatorName: string | null; creatorFirst: string | null; ownerId: string | null; ownerFirst: string | null;
+  due: string | null; dueText: string; dueTone: "late" | "soon" | null; amount: number | null; currency: string; basis: string;
+  contact: { name: string | null; title: string | null; email: string | null; note: string | null }; creatorOk: string; creatorOkNote: string | null;
+  facts: { text: string; date?: string | null; url?: string | null }[]; gaps: string[]; status: PlayStatus; statusAt: string; followUps: number; snoozed: string | null; note: string | null;
+  threadUrl: string | null; dealId: string | null; createdAt: string;
+  /** an agreement that closes this brand to this creator right now */
+  closed: string | null;
+  /** what it turned into, once it's signed */
+  won: { dealId: string; amount: number | null; currency: string } | null;
+  /** set when the line comes from a reminder instead of the queue: it's cleared by the deal itself */
+  nudgeId?: string;
+};
+export type DraftView = { key: string; subject: string; to: string; sendAt: string | null; writtenAt: string; flags: { code: string; text: string }[]; url: string };
+export type Strategy = {
+  quarter?: string; line?: string; goals?: PlanLine[]; dates?: PlanLine[]; audience?: PlanLine[]; works?: PlanLine[]; sell?: PlanLine[]; avoid?: PlanLine[]; ask?: string[];
+  comps?: { platform: string; handle: string }[]; no_brands?: string[]; updated_at?: string;
+};
+export type PlanLine = { text: string; date?: string | null; url?: string | null };

@@ -4,6 +4,7 @@
 // in working hours, never more than once every few hours. Pushes carry names, never amounts.
 import { computeNudges, dealStage, tzParts, type NudgeDeal } from "@creatorlens/engine";
 import { type Ctx, type Deal, saveSettings, log } from "./store";
+import { recordChecks } from "./plays";
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "https://sponsorprint.com";
 const PUSH_GAP_MS = 3 * 3600e3;
@@ -16,6 +17,9 @@ export async function syncNudges(ctx: Ctx, deals: Deal[]): Promise<{ open: numbe
     creators: ctx.roster.map((r) => ({ id: r.id, name: r.name, manager_id: r.manager_id, active: r.crm_status === "active" })),
     pendingApprovals: pending || 0, admins: ctx.team.filter((t) => t.admin).map((t) => t.id), fallbackOwner: ctx.ownerId,
   }, ctx.today).map((s) => (teamIds.has(s.user_id) ? s : { ...s, user_id: ctx.ownerId }));
+  // records that contradict each other: quiet lines (never pushed) for whoever owns the deal
+  try { for (const k of await recordChecks(ctx, deals)) specs.push({ user_id: k.owner_id && teamIds.has(k.owner_id) ? k.owner_id : ctx.ownerId, kind: "check", dedupe_key: `check:${k.key}`, project_id: k.project_id, roster_creator_id: k.roster_creator_id, title: k.title, detail: k.detail, severity: 1 }); }
+  catch (e: any) { log("record checks failed", String(e?.message || e).slice(0, 160)); }
 
   const { data: rows } = await ctx.sb.from("crm_nudges").select("id,user_id,dedupe_key,status,title,detail,severity,resolved_at").eq("org_id", ctx.orgId).limit(5000);
   const have = new Map((rows || []).map((r) => [`${r.user_id}|${r.dedupe_key}`, r]));
@@ -29,7 +33,8 @@ export async function syncNudges(ctx: Ctx, deals: Deal[]): Promise<{ open: numbe
     // marked done but still true a week later: it comes back. Dismissed never does.
     if (r.status === "done" && r.resolved_at && Date.now() - new Date(r.resolved_at).getTime() > 7 * 864e5) await ctx.sb.from("crm_nudges").update({ status: "open", title: s.title, detail: s.detail, severity: s.severity, resolved_at: null, pushed_at: null, updated_at: now }).eq("id", r.id);
   }
-  const cleared = (rows || []).filter((r) => r.status === "open" && !want.has(`${r.user_id}|${r.dedupe_key}`)).map((r) => r.id);
+  // "note:" lines were written by a person after reading the paperwork; only a person closes them
+  const cleared = (rows || []).filter((r) => r.status === "open" && !want.has(`${r.user_id}|${r.dedupe_key}`) && !r.dedupe_key.startsWith("note:")).map((r) => r.id);
   for (let i = 0; i < cleared.length; i += 200) await ctx.sb.from("crm_nudges").update({ status: "done", resolved_at: now, updated_at: now }).in("id", cleared.slice(i, i + 200));
   if (seeding) await saveSettings(ctx, { nudges_seeded_at: now });
   await push(ctx);
@@ -52,9 +57,9 @@ async function push(ctx: Ctx) {
     const list = isFirst ? live : unsent;
     if (!list.length) continue;
     const title = isFirst ? `Your deals are in Sponsorprint: ${list.length} ${list.length === 1 ? "thing needs" : "things need"} you` : list.length === 1 ? list[0].title : `${list.length} things need you`;
-    const message = (isFirst || list.length > 1 ? list.slice(0, 4).map((n) => n.title).join("\n") + (list.length > 4 ? `\n+${list.length - 4} more` : "") : "Open your deals to deal with it.");
+    const message = (isFirst || list.length > 1 ? list.slice(0, 4).map((n) => n.title).join("\n") + (list.length > 4 ? `\n+${list.length - 4} more` : "") : "Open Today to deal with it.");
     try {
-      const r = await fetch("https://ntfy.sh/", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ topic: p.ntfy_topic, title, message, priority: list.some((n) => n.severity >= 3) ? 4 : 3, tags: ["receipt"], click: `${APP_URL}/crm` }) });
+      const r = await fetch("https://ntfy.sh/", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ topic: p.ntfy_topic, title, message, priority: list.some((n) => n.severity >= 3) ? 4 : 3, tags: ["receipt"], click: `${APP_URL}/crm/today` }) });
       if (!r.ok) { log("push failed", r.status); continue; }
       const sent = (isFirst ? live.filter((n) => !n.pushed_at) : unsent).map((n) => n.id).slice(0, 300);
       if (sent.length) await ctx.sb.from("crm_nudges").update({ pushed_at: new Date().toISOString() }).in("id", sent);
