@@ -39,7 +39,7 @@ export async function checkOutreach(house: House, a: { creator?: string | null; 
   const link = (t: string | null, box = "all") => (t && mailbox?.email ? `https://mail.google.com/mail/?authuser=${encodeURIComponent(mailbox.email)}#${box}/${t}` : null);
   const free = /^(gmail|yahoo|outlook|hotmail|icloud)\./; const domains = [host(b?.website), ...(known || []).map((c) => domainOf(c.email)), ...(rows || []).map((r) => r.domain || "")].filter((d) => d && !free.test(d));
   const r = outreachCheck({
-    today, brand, email: email || null, sells: b?.category || null, brandDomains: [...new Set(domains)], teamDomains: [...new Set((team || []).map((p) => domainOf(p.email)).filter((d) => d && !free.test(d)))],
+    today, tz: house.settings.tz || "America/Vancouver", brand, email: email || null, sells: b?.category || null, brandDomains: [...new Set(domains)], teamDomains: [...new Set((team || []).map((p) => domainOf(p.email)).filter((d) => d && !free.test(d)))],
     creator: who ? { id: who.id, name: who.name, active: who.crm_status === "active", avoid: (who.crm_strategy?.no_brands || []) as string[] } : null, terms: (terms || []) as Term[],
     threads: (threads || []).map((t) => ({ ...t, url: link(t.thread_id), ownerName: t.owner_id ? person.get(t.owner_id) || null : null, creatorName: t.roster_creator_id ? name.get(t.roster_creator_id) || null : null })),
     tracker: ((rows || []) as TrackerLite[]).map((t) => ({ ...t, creator_ids: t.tab === "outreach" ? trackerCreators(t.creator, roster || []) : [] })),

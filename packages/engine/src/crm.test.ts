@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   dealStage, offBooks, ledgerStage, brandCore, brandSimilarity, parseMoney, parseNetTerms, parseSheetDate, monthsIn, monthNear, matchCreator,
   parseBookings, parseLedger, facetScore, brandLoose, linkRows, esignSignal, isEsignSender, isDealPaperwork, isContractFile, contractSigned, brandInText, dealForContract, contractCandidates, mergeFromSource, unquote, parseOffer, acceptanceSignal, parseWise, parseIcs,
-  occurrences, weekStart, eventEffect, dealForEvent, parseProjectTracker, localDate, findCreators, subjectBrand, cleanSubject, isOfferSubject, computeNudges, parseInviteSubject, monthStart,
+  occurrences, weekStart, eventEffect, dealForEvent, parseProjectTracker, localDate, findCreators, subjectBrand, cleanSubject, isOfferSubject, computeNudges, parseInviteSubject, monthStart, shortName,
   type RosterLite, type NudgeDeal,
 } from "./crm";
 
@@ -18,6 +18,12 @@ const roster: RosterLite[] = [
   { id: "tm", name: "Tiana Michele", handle: "bytianamichele", aliases: ["Tiana"], emails: ["tiana@house.test"] },
   { id: "cc", name: "Cafe by Chris", handle: "cafebychris", aliases: ["Chris", "CafeByChris"] },
 ];
+
+describe("what the team calls a creator", () => {
+  it("prefers the real name over the channel's", () => {
+    expect(["Ana Reyes", "Speedy Drives (Milo)", "Kitchen by Rosa", "MiloGoesLive", "ABC Tech", "CafeRosa", "", null].map(shortName)).toEqual(["Ana", "Milo", "Rosa", "Milo", "ABC Tech", "CafeRosa", "", ""]);
+  });
+});
 
 describe("stages", () => {
   it("takes the furthest signal", () => {

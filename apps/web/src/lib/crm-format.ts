@@ -53,7 +53,7 @@ export const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).joi
 export type PlayKind = "recover" | "renew" | "expand" | "acquire" | "grow";
 export const PLAY_KINDS: PlayKind[] = ["recover", "renew", "grow", "expand", "acquire"];
 export const KIND_LABEL: Record<PlayKind, string> = { recover: "Answer and close", renew: "Bring back", grow: "Make it bigger", expand: "Introduce someone new", acquire: "New brands" };
-export const KIND_HINT: Record<PlayKind, string> = { recover: "They're waiting on us", renew: "They've paid before", grow: "Same buyer, one larger agreement", expand: "They know us, not this creator", acquire: "Paying creators like ours right now" };
+export const KIND_HINT: Record<PlayKind, string> = { recover: "Talks already open, and deals nobody has signed", renew: "They've paid before", grow: "Same buyer, one larger agreement", expand: "They know us, not this creator", acquire: "Paying creators like ours right now" };
 /** Where a figure on the queue comes from. Nothing on it is an estimate, so every amount says who wrote it down. */
 export const BASIS_LABEL: Record<string, string> = { signed: "signed", offered: "their offer", contract_price: "price in the contract", last_paid: "last paid", asked: "our ask", none: "" };
 export const CREATOR_OK: Record<string, string> = { unknown: "Not asked", asked: "Asked, no answer yet", yes: "Yes", no: "No", not_needed: "No need to ask" };

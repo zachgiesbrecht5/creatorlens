@@ -3,8 +3,8 @@
 // Each pass works out the moves worth making (the rules are in the engine), opens the new ones, moves the ones the inbox
 // has moved, closes the ones that no longer apply, and marks a win when the contract is signed. It writes nothing to anyone.
 import {
-  replyPlays, termPlays, comebackPlays, expandPlays, acquirePlays, growPlays, wonBy, playFlow, inboxTwins, bookChecks, trackerCreators, askIn,
-  dealStage, offBooks, brandCore, brandSimilarity, crmKey, normEmail, emailsIn, addDays, daysBetween, localDate, money, STAGE_LABEL,
+  replyPlays, termPlays, comebackPlays, expandPlays, acquirePlays, growPlays, wonBy, playFlow, inboxTwins, bookChecks, clashChecks, trackerCreators, askIn, logContact,
+  dealStage, offBooks, brandCore, addWorkdays, brandSimilarity, crmKey, normEmail, emailsIn, addDays, daysBetween, localDate, money, STAGE_LABEL,
   type PlaySpec, type PlayDeal, type PlayThread, type PlayCreator, type Term, type TrackerLite, type Spender, type LaneFit, type Rebook, type Season, type TwinDeal,
 } from "@creatorlens/engine";
 import { googleToken, gmailThread, gmailMessage, header, bodyText, GmailError } from "./google";
@@ -22,12 +22,14 @@ async function pages<T>(q: (from: number, to: number) => PromiseLike<{ data: unk
   for (let from = 0; from < cap; from += 1000) { const { data, error } = await q(from, from + 999); if (error) throw new Error(error.message); out.push(...((data || []) as T[])); if (!data || data.length < 1000) break; }
   return out;
 }
-export const loadTerms = async (ctx: Ctx): Promise<Term[]> => { const { data, error } = await ctx.sb.from("crm_terms").select("id,roster_creator_id,brand,kind,what,rivals,keywords,starts_on,ends_on,basis,source_name,source_url,price,currency,note").eq("org_id", ctx.orgId).limit(1000); if (error) throw new Error("terms read failed: " + error.message); return (data || []).map((t) => ({ ...t, price: t.price == null ? null : Number(t.price) })) as Term[]; };
+export const loadTerms = async (ctx: Ctx): Promise<Term[]> => { const { data, error } = await ctx.sb.from("crm_terms").select("id,roster_creator_id,brand,kind,what,rivals,keywords,starts_on,ends_on,ends_note,basis,source_name,source_url,price,currency,note").eq("org_id", ctx.orgId).limit(1000); if (error) throw new Error("terms read failed: " + error.message); return (data || []).map((t) => ({ ...t, price: t.price == null ? null : Number(t.price) })) as Term[]; };
 export async function loadThreadRows(ctx: Ctx): Promise<(PlayThread & { first_at: string | null; ask_at: string | null })[]> {
   const url = await mailLink(ctx);
   const rows = await pages<any>((a, b) => ctx.sb.from("crm_threads").select("thread_id,roster_creator_id,project_id,owner_id,brand,counterpart,subject,messages,last_inbound_at,last_outbound_at,first_at,ask,ask_at").eq("org_id", ctx.orgId).order("thread_id").range(a, b));
   return rows.map((t) => ({ ...t, last_inbound_at: iso(t.last_inbound_at), last_outbound_at: iso(t.last_outbound_at), first_at: iso(t.first_at), url: url(t.thread_id) }));
 }
+/** The same facts read back from the database have their keys in another order. */
+const text = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).filter(([, y]) => y != null).sort(([a], [b]) => a.localeCompare(b))) : x));
 const iso = (v: unknown) => (v ? new Date(String(v)).toISOString() : null);      // one format, so times compare as text
 export async function mailLink(ctx: Ctx): Promise<(threadId: string) => string> {
   const { data } = await ctx.sb.from("profiles").select("email").eq("id", ctx.mailboxUserId).single();
@@ -98,19 +100,28 @@ export async function syncPlays(ctx: Ctx, deals: Deal[]): Promise<{ open: number
   const asked = await readAsks(ctx, threads);
   const books = playDeals(deals); const creators: PlayCreator[] = ctx.roster.map((r) => ({ id: r.id, name: r.name, manager_id: r.manager_id, active: r.crm_status === "active" }));
   const avoid = Object.fromEntries((strat || []).map((r) => [r.id, ((r.crm_strategy?.no_brands || []) as string[])]));
+  const mailSince = threads.reduce<string | null>((m, t) => (t.first_at && (!m || t.first_at < m) ? t.first_at : m), null)?.slice(0, 10) || null;
   const skipBrands = ((ctx.settings.no_renew as string[]) || []);                     // brands nobody should go back to (closed down, or a bad payer)
   const paidBrands = [...new Set(books.filter((d) => !d.offBooks && d.stage !== "lost").map((d) => d.brand))];
   const [{ fits, rebooks, seasons }, spenders] = await Promise.all([brandFacts(ctx, paidBrands), loadSpenders(ctx)]);
 
   const live = rows.filter((r) => r.status === "open" || r.status === "waiting"); const open = new Set(live.map((r) => r.dedupe_key)); const base = { creators, deals: books, threads, terms, tracker, ownerFallback: ctx.ownerId, skipBrands, open };
   const team = new Set(ctx.team.map((t) => t.id));
-  let specs: PlaySpec[] = [
-    ...replyPlays(base, ctx.today), ...termPlays(base, ctx.today), ...comebackPlays({ ...base, seasons }, ctx.today), ...expandPlays({ ...base, fits }, ctx.today),
-    ...acquirePlays({ ...base, spenders, avoid }, ctx.today), ...growPlays({ ...base, rebooks }, ctx.today),
-  ].map((s) => (s.owner_id && team.has(s.owner_id) ? s : { ...s, owner_id: ctx.ownerId }));
   // A line someone wrote up by hand says it better than the rule does. New outreach also steps aside while anyone here has the brand open.
   const byHand = rows.filter((r) => r.origin !== "auto" && (r.status === "open" || r.status === "waiting" || (r.status !== "cleared" && daysBetween(r.status_at.slice(0, 10), ctx.today) < 60)));
-  specs = specs.filter((s) => !byHand.some((r) => brandSimilarity(r.brand, s.brand) >= 0.75 && (r.roster_creator_id === s.roster_creator_id || ["expand", "acquire", "grow"].includes(s.kind) || s.dedupe_key.startsWith("comeback:"))));
+  const skip = (s: Pick<PlaySpec, "kind" | "brand" | "roster_creator_id" | "dedupe_key"> & { project_id?: string | null }) => byHand.some((r) => { if (r.project_id && r.project_id === s.project_id) return true; const same = r.roster_creator_id === s.roster_creator_id; return brandSimilarity(r.brand, s.brand) >= (same ? 0.7 : 0.75) && (same || ["expand", "acquire", "grow"].includes(s.kind) || s.dedupe_key.startsWith("comeback:")); });
+  const renew = [...termPlays(base, ctx.today), ...comebackPlays({ ...base, seasons, mailSince, skip }, ctx.today)].filter((s) => !skip(s));
+  let specs: PlaySpec[] = [
+    ...replyPlays(base, ctx.today).filter((s) => !skip(s)), ...renew, ...expandPlays({ ...base, fits, skip }, ctx.today), ...acquirePlays({ ...base, spenders, avoid, skip }, ctx.today),
+    // going back to a brand and asking it for a longer agreement is one email
+    ...growPlays({ ...base, rebooks, skip: (s) => skip(s) || renew.some((x) => x.roster_creator_id === s.roster_creator_id && brandSimilarity(x.brand, s.brand) >= 0.75) }, ctx.today),
+  ].map((s) => (s.owner_id && team.has(s.owner_id) ? s : { ...s, owner_id: ctx.ownerId }));
+  // nobody saved on the deal: offer the last address we wrote to there, and say that's what it is
+  const { data: gone } = await ctx.sb.from("crm_addresses").select("email").eq("org_id", ctx.orgId).in("state", ["bounced", "left"]).limit(5000); const dead = new Set((gone || []).map((a) => normEmail(a.email)));
+  specs = specs.map((s) => {
+    if (s.contact_email || !["renew", "expand", "grow"].includes(s.kind)) return s; const c = logContact(tracker, s.brand, dead); if (!c) return s;
+    return { ...s, contact_email: c.email, gaps: [...s.gaps.filter((g) => !g.startsWith("Who to write to")), `Whether that address is still right. It's from the outreach log, ${new Date(c.at + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" })}`] };
+  });
 
   const have = new Map(rows.map((r) => [r.dedupe_key, r])); const want = new Set<string>(); let fresh = 0, moved = 0, closed = 0, won = 0;
   const save = async (id: string, patch: Record<string, unknown>) => { const { error } = await ctx.sb.from("crm_plays").update({ ...patch, updated_at: now }).eq("id", id); if (error) log("play update failed", error.message); };
@@ -122,13 +133,14 @@ export async function syncPlays(ctx: Ctx, deals: Deal[]): Promise<{ open: number
     if (r.status === "open" || r.status === "waiting") {
       // the date was set when it opened and stays put, so a move can come due instead of sliding along with the calendar
       const due = s.due_on < (r.due_on || "9") ? { due_on: s.due_on } : {};
-      if (r.origin === "auto" && (r.title !== s.title || r.why !== s.why || Number(r.amount ?? -1) !== Number(s.amount ?? -1) || JSON.stringify(r.facts) !== JSON.stringify(s.facts) || "due_on" in due)) await save(r.id, { ...again, ...due, ...(r.contact_email ? {} : { contact_name: s.contact_name || null, contact_email: s.contact_email || null }) });
+      if (r.origin === "auto" && (r.title !== s.title || r.why !== s.why || Number(r.amount ?? -1) !== Number(s.amount ?? -1) || text(r.facts) !== text(s.facts) || "due_on" in due)) await save(r.id, { ...again, ...due, ...(r.contact_email ? {} : { contact_name: s.contact_name || null, contact_email: s.contact_email || null }) });
     } else if (r.status === "cleared" || daysBetween(r.status_at.slice(0, 10), ctx.today) > 120) { await save(r.id, { ...again, due_on: s.due_on, status: "open", status_at: now, follow_ups: 0, snoozed_until: null, won_project_id: null, closed_by: null }); fresh++; }
   }
 
+  const sentRows = tracker.filter((x) => x.tab === "outreach" && x.date_sent && x.brand_key && x.date_sent > addDays(ctx.today, -180));
   for (const r of live) {
     const creator = r.roster_creator_id ? ctx.rosterById.get(r.roster_creator_id) : null;
-    const hit = wonBy({ roster_creator_id: r.roster_creator_id, brand: r.brand, project_id: r.project_id, created_at: iso(r.created_at)! }, books);
+    const hit = wonBy({ kind: r.kind as PlaySpec["kind"], dedupe_key: r.dedupe_key, roster_creator_id: r.roster_creator_id, brand: r.brand, project_id: r.project_id, created_at: iso(r.created_at)! }, books);
     if (hit) {
       await save(r.id, { status: "won", status_at: now, won_project_id: hit.id, project_id: r.project_id || hit.id }); won++;
       await logEvent(ctx, { source: "plays", ref: `play:${r.id}:won`, kind: "play", deal: deals.find((d) => d.id === hit.id) || null, brand: r.brand, summary: `Signed after "${r.title}" was on the list`, payload: { play: r.id, amount: hit.rate, currency: hit.currency } });
@@ -141,12 +153,15 @@ export async function syncPlays(ctx: Ctx, deals: Deal[]): Promise<{ open: number
     let t = r.thread_id ? threads.find((x) => x.thread_id === r.thread_id) : undefined;
     if (!t && r.roster_creator_id) t = threads.filter((x) => x.roster_creator_id === r.roster_creator_id && x.brand && brandSimilarity(x.brand, r.brand) >= 0.75 && [x.last_inbound_at, x.last_outbound_at].some((d) => d && d > iso(r.status_at)!)).sort((a, b) => String(b.last_outbound_at || "").localeCompare(String(a.last_outbound_at || "")))[0];
     // teammates pitch from their own mailboxes and log it on the tracker: that counts as sent too
-    const logged = r.status === "open" && !t?.last_outbound_at ? tracker.filter((x) => x.tab === "outreach" && x.date_sent && x.date_sent > localDate(new Date(r.status_at), ctx.tz) && x.brand_key && brandSimilarity(x.brand_key, r.brand) >= 0.9 && (!r.roster_creator_id || x.creator_ids!.includes(r.roster_creator_id)))[0] : undefined;
-    const flow = playFlow({ status: r.status as "open" | "waiting", status_at: iso(r.status_at)!, follow_ups: r.follow_ups }, t || (logged ? { last_inbound_at: null, last_outbound_at: logged.date_sent + "T20:00:00.000Z" } : null), ctx.today);
+    const opened = localDate(new Date(r.status_at), ctx.tz);
+    const logged = r.status === "open" && !t?.last_outbound_at ? sentRows.find((x) => x.date_sent! > opened && brandSimilarity(x.brand_key, r.brand) >= 0.9 && (!r.roster_creator_id || x.creator_ids!.includes(r.roster_creator_id))) : undefined;
+    const flow = playFlow({ status: r.status as "open" | "waiting", status_at: iso(r.status_at)!, follow_ups: r.follow_ups, due_on: r.due_on }, t || (logged ? { last_inbound_at: null, last_outbound_at: logged.date_sent + "T20:00:00.000Z" } : null), ctx.today);
     if (flow && !(r.origin === "auto" && r.dedupe_key.startsWith("reply:"))) {
       const day = new Date(flow.at.slice(0, 10) + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-      const why = flow.moved === "sent" ? null : flow.moved === "answered" ? (t?.ask ? `They answered on ${day}: "${t.ask}"` : `They answered on ${day}.`) : `No answer since ${day}. Follow up ${flow.follow_ups > 1 ? "one last time" : "once"}.`;
-      await save(r.id, { status: flow.status, status_at: flow.moved === "quiet" ? now : flow.at, follow_ups: flow.follow_ups, ...(why ? { why, due_on: ctx.today } : {}), ...(t && !r.thread_id ? { thread_id: t.thread_id } : {}) }); moved++;
+      const before = (r.why || "").replace(/^(No answer since [A-Z][a-z]{2} \d{1,2}\.\s*)+/, "");      // why it mattered in the first place stays on the line
+      const why = flow.moved === "sent" ? null : flow.moved === "answered" ? (t?.ask ? `They answered on ${day}: "${t.ask}"` : `They answered on ${day}.`) : `No answer since ${day}. ${before}`.trim();
+      const due_on = flow.moved === "sent" ? addWorkdays(flow.at.slice(0, 10), 5) : ctx.today;               // once it's sent, the date is when to follow up
+      await save(r.id, { status: flow.status, status_at: flow.moved === "quiet" ? now : flow.at, follow_ups: flow.follow_ups, due_on, ...(why ? { why } : {}), ...(t && !r.thread_id ? { thread_id: t.thread_id } : {}) }); moved++;
       continue;
     }
     if (r.origin === "auto" && r.status === "open" && !want.has(r.dedupe_key)) { await save(r.id, { status: "cleared", status_at: now }); closed++; }
@@ -160,14 +175,18 @@ const bookRow = (d: Deal): TwinDeal => ({ id: d.id, roster_creator_id: d.roster_
 export async function recordChecks(ctx: Ctx, deals: Deal[]) {
   const [terms, { data: th }] = await Promise.all([loadTerms(ctx), ctx.sb.from("crm_threads").select("thread_id,roster_creator_id,brand").eq("org_id", ctx.orgId).in("thread_id", [...new Set(deals.filter((d) => d.source === "inbox" && d.thread_id && !offBooks(d)).map((d) => d.thread_id!))].slice(0, 300))]);
   const about = new Map((th || []).map((t) => [t.thread_id, { creator: t.roster_creator_id as string | null, brand: t.brand as string | null }]));
-  return bookChecks({ deals: deals.map((d) => ({ ...bookRow(d), owner_id: d.owner_id, thread: d.thread_id ? about.get(d.thread_id) || null : null })), creators: ctx.roster.map((r) => ({ id: r.id, name: r.name, manager_id: r.manager_id, active: r.crm_status === "active" })), terms, ownerFallback: ctx.ownerId }, ctx.today);
+  // pitches and open deals an agreement has closed since: the log and the inbox, for the last two months
+  const [threads, log60] = await Promise.all([loadThreadRows(ctx), pages<TrackerLite>((a, b) => ctx.sb.from("tracker_rows").select("tab,brand,brand_key,domain,date_sent,sent_by,creator,contact_email,status").eq("user_id", ctx.ownerId).eq("tab", "outreach").gte("date_sent", addDays(ctx.today, -60)).order("id").range(a, b))]);
+  const creators = ctx.roster.map((r) => ({ id: r.id, name: r.name, manager_id: r.manager_id, active: r.crm_status === "active" }));
+  const clashes = clashChecks({ threads, deals: playDeals(deals), tracker: log60.map((r) => ({ ...r, creator_ids: trackerCreators(r.creator, ctx.roster) })), terms, creators, ownerFallback: ctx.ownerId }, ctx.today);
+  return [...clashes, ...bookChecks({ deals: deals.map((d) => ({ ...bookRow(d), owner_id: d.owner_id, thread: d.thread_id ? about.get(d.thread_id) || null : null })), creators, terms, ownerFallback: ctx.ownerId }, ctx.today)];
 }
 
 /**
  * The inbox opens a deal from an offer email; days later a tracker lists the same one, and the board shows it twice. With
  * orgs.crm.inbox_twins set to "apply", the sure pairs are folded into the tracker's row, which is the team's record, along with
  * the conversation and the day the creator agreed. Nothing is deleted: the inbox's copy is kept, hidden, as merged. Left at the
- * default it changes nothing, and the pairs show up under "Records to fix" for a person to merge.
+ * default it changes nothing, and the pairs show up under "Check these" for a person to merge.
  */
 export async function foldInboxTwins(ctx: Ctx, deals: Deal[]): Promise<number> {
   if (ctx.settings.inbox_twins !== "apply") return 0;

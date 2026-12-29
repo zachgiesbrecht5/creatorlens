@@ -9,7 +9,7 @@ const Dots = () => <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden><cir
 
 // Reminders that come off the deals themselves, a line each. A line clears itself when the thing it's about is dealt
 // with (the payment lands, the post goes live, the contract is signed); the tick says so sooner, and the dots hold the rest.
-export function NeedsYou({ nudges, title }: { nudges: NudgeView[]; /** a section heading; without one it's just the lines */ title?: string }) {
+export function NeedsYou({ nudges, title, detail = false }: { nudges: NudgeView[]; /** a section heading; without one it's just the lines */ title?: string; /** say what to do about it under each line */ detail?: boolean }) {
   const [list, setList] = useState(nudges); useEffect(() => setList(nudges), [nudges]);
   const [all, setAll] = useState(false); const [menu, setMenu] = useState<string | null>(null);
   const visible = all ? list : list.slice(0, CAP);
@@ -24,7 +24,7 @@ export function NeedsYou({ nudges, title }: { nudges: NudgeView[]; /** a section
         {visible.map((n) => (
           <li key={n.id}>
             <i className="dot" data-sev={n.severity} aria-hidden />
-            <Link className="n-title" href={href(n)} title={n.detail || undefined}>{n.title}</Link>
+            {detail && n.detail ? <span className="n-two"><Link href={href(n)}>{n.title}</Link><span>{n.detail}</span></span> : <Link className="n-title" href={href(n)} title={n.detail || undefined}>{n.title}</Link>}
             <span className="n-acts">
               {menu === n.id && <>
                 <button type="button" className="text-btn" onClick={() => act(n.id, "snooze")} title="Hide for three days">Snooze</button>

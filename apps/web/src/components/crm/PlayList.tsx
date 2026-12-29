@@ -7,15 +7,16 @@ import { BASIS_LABEL, CREATOR_OK, day, money, type Person, type PlayView } from 
 const post = (body: unknown) => fetch("/api/crm/play", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then(async (r) => ({ ok: r.ok, ...(await r.json().catch(() => ({}))) }) as { ok: boolean; error?: string }).catch(() => ({ ok: false, error: "Couldn't save. Try again." }));
 
 /** Lines from the queue. Each says what to do and why; opening one shows the proof, what nobody has confirmed, and the buttons. */
-export function PlayList({ plays, people, admin, owners = false, dates = null, empty }: { plays: PlayView[]; people: Person[]; admin: boolean; owners?: boolean; /** the working days "Tomorrow" and "Next week" land on */ dates?: { tomorrow: string; week: string } | null; empty?: string }) {
+export function PlayList({ plays, people, admin, owners = false, dates = null, empty, cap }: { plays: PlayView[]; /** how many to show before "more" */ cap?: number; people: Person[]; admin: boolean; owners?: boolean; /** the working days "Tomorrow" and "Next week" land on */ dates?: { tomorrow: string; week: string } | null; empty?: string }) {
   const [open, setOpen] = useState<string | null>(null); const [gone, setGone] = useState<Set<string>>(new Set());
-  const list = plays.filter((p) => !gone.has(p.id));
+  const [all, setAll] = useState(false); const left = plays.filter((p) => !gone.has(p.id)); const list = cap && !all && left.length > cap + 2 ? left.slice(0, cap) : left;
   if (!list.length) return empty ? <p className="empty">{empty}</p> : null;
-  return (
+  return (<>
     <div className="stack plays">
       {list.map((p) => <Play key={p.id} p={p} people={people} admin={admin} owners={owners} dates={dates} open={open === p.id} toggle={() => setOpen((o) => (o === p.id ? null : p.id))} drop={() => { setOpen(null); setGone((g) => new Set(g).add(p.id)); }} />)}
     </div>
-  );
+    {(all || list.length < left.length) && <button type="button" className="more" onClick={() => setAll((v) => !v)}>{all ? "Show fewer" : `${left.length - list.length} more`}</button>}
+  </>);
 }
 
 function Play({ p, people, admin, owners, dates, open, toggle, drop }: { p: PlayView; people: Person[]; admin: boolean; owners: boolean; dates: { tomorrow: string; week: string } | null; open: boolean; toggle: () => void; drop: () => void }) {
@@ -30,7 +31,7 @@ function Play({ p, people, admin, owners, dates, open, toggle, drop }: { p: Play
     if (leaves) drop();
     router.refresh();
   }
-  const tag = p.status === "won" ? "signed" : p.status === "lost" ? "lost" : p.status === "dropped" ? "not doing" : p.status === "waiting" ? `since ${day(p.statusAt)}` : p.snoozed ? `back ${day(p.snoozed)}` : p.dueText;
+  const tag = p.status === "won" ? "signed" : p.status === "lost" ? "lost" : p.status === "dropped" ? "not doing" : p.status === "waiting" ? (p.due ? `follow up ${day(p.due)}` : `since ${day(p.statusAt)}`) : p.snoozed ? `back ${day(p.snoozed)}` : p.dueText;
   const amount = p.won ? money(p.won.amount, p.won.currency) : money(p.amount, p.currency);
   return (
     <div className="play" data-open={open ? "" : undefined} data-closed={closed ? "" : undefined}>

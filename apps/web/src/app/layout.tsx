@@ -46,12 +46,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               ) : profile ? (
                 <>
                   {insider && <NavLink href="/crm/today">Deals</NavLink>}
-                  <NavLink href="/">Print</NavLink>
+                  <NavLink wide href="/">Print</NavLink>
                   <NavLink href="/brands">Brands</NavLink>
-                  <NavLink href="/creators">My creators</NavLink>
-                  <NavLink href="/watchlist">Watchlist</NavLink>
-                  <NavLink href="/titles">Titles</NavLink>
+                  <NavLink wide href="/creators">My creators</NavLink>
+                  <NavLink wide href="/watchlist">Watchlist</NavLink>
+                  <NavLink wide href="/titles">Titles</NavLink>
                   <MoreMenu items={[
+                    { href: "/", label: "Print", narrow: true }, { href: "/creators", label: "My creators", narrow: true }, { href: "/watchlist", label: "Watchlist", narrow: true }, { href: "/titles", label: "Titles", narrow: true },
                     { href: "/pipeline", label: "Pipeline" },
                     { href: "/start", label: "Start: roster and neighborhood" },
                     { href: "/batch", label: "Batch prints" },
@@ -62,11 +63,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                     { href: "/scans", label: "My prints" },
                     { href: "/settings", label: "Settings" },
                     ...(profile.plan === "admin" ? [{ href: "/scout", label: "Scout: channels to rep" }, { href: "/transcripts", label: "Transcripts: every reel" }, { href: "/salesnav", label: "Sales Nav leads" }, { href: "/queue", label: "Queue and health" }] : []),
-                  ]} />
-                  <Link href="/pricing" className="pill ml-3 hover:border-fg" title={profile.plan === "trial" ? "Free plan. Click to see plans." : "Your plan"}>
+                  ]}>
+                    <form action="/auth/signout" method="post" className="md:hidden"><button className="w-full rounded-md px-2.5 py-2 text-left text-[13.5px] text-dim">Sign out</button></form>
+                  </MoreMenu>
+                  <Link href="/pricing" className="pill ml-3 max-md:!hidden hover:border-fg" title={profile.plan === "trial" ? "Free plan. Click to see plans." : "Your plan"}>
                     {profile.plan === "trial" ? `free · ${profile.draft_credits} drafts · ${profile.reveal_credits} reveals` : profile.plan}
                   </Link>
-                  <form action="/auth/signout" method="post" className="ml-2"><button className="rounded-md px-2.5 py-1.5 text-dim hover:bg-surface2 hover:text-fg">Sign out</button></form>
+                  <form action="/auth/signout" method="post" className="ml-2 max-md:hidden"><button className="rounded-md px-2.5 py-1.5 text-dim hover:bg-surface2 hover:text-fg">Sign out</button></form>
                 </>
               ) : (
                 <Link href="/login" className="btn-dark !py-1.5">Sign in</Link>
@@ -86,6 +89,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   );
 }
 
-function NavLink({ href, children }: { href: string; children: React.ReactNode }) {
-  return <Link href={href} className="rounded-md px-2.5 py-1.5 text-muted transition hover:bg-surface2 hover:text-fg">{children}</Link>;
+/** `wide` links move into the More menu on a phone, where they don't fit. */
+function NavLink({ href, wide, children }: { href: string; wide?: boolean; children: React.ReactNode }) {
+  return <Link href={href} className={`${wide ? "max-md:hidden " : ""}rounded-md px-2.5 py-1.5 text-muted transition hover:bg-surface2 hover:text-fg`}>{children}</Link>;
 }

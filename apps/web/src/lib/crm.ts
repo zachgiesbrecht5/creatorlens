@@ -4,7 +4,7 @@
 //   managers             -> deals they own or whose creator they manage, their own nudges, the leaderboard totals
 //   creators / outsiders -> nothing here
 import { currentAccess, supabaseAdmin } from "@/lib/supabase";
-import { dealStage, brandCore, localDate, daysBetween, paymentDue, occurrences } from "@creatorlens/engine";
+import { shortName, dealStage, brandCore, localDate, daysBetween, paymentDue, occurrences } from "@creatorlens/engine";
 import type { DealView, PendingView, NudgeView, Person, CreatorLite, Stage } from "@/lib/crm-format";
 import { STAGE_LABEL, money, day } from "@/lib/crm-format";
 
@@ -73,7 +73,7 @@ export async function loadCrm(me: CrmUser): Promise<CrmData> {
   ]);
   const people: Person[] = (team || []).filter((p) => p.role !== "creator").map((p) => ({ id: p.id, name: p.full_name || p.email, first: first(p.full_name || p.email), admin: p.plan === "admin", avatar: p.avatar_url || null }));
   const person = new Map(people.map((p) => [p.id, p]));
-  const creators: CreatorLite[] = (roster || []).map((r) => ({ id: r.id, name: r.name, first: first(r.name), handle: r.handle, avatar: r.avatar_url, managerId: r.manager_id, active: r.crm_status === "active" }));
+  const creators: CreatorLite[] = (roster || []).map((r) => ({ id: r.id, name: r.name, first: shortName(r.name), handle: r.handle, avatar: r.avatar_url, managerId: r.manager_id, active: r.crm_status === "active" }));
   const creator = new Map(creators.map((c) => [c.id, c]));
   const mine = (d: any) => me.admin || d.owner_id === me.id || creator.get(d.roster_creator_id)?.managerId === me.id;
 

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
-export function MoreMenu({ items }: { items: { href: string; label: string }[] }) {
+export function MoreMenu({ items, children }: { items: { href: string; label: string; /** already in the bar on a wide screen */ narrow?: boolean }[]; children?: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -17,7 +17,8 @@ export function MoreMenu({ items }: { items: { href: string; label: string }[] }
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className={`nav-more-btn ${open ? "is-open" : ""}`}>More ▾</button>
       {open && (
         <div className="nav-menu" role="menu">
-          {items.map((it) => <Link key={it.href} href={it.href} role="menuitem" onClick={() => setOpen(false)}>{it.label}</Link>)}
+          {items.map((it) => <Link key={it.href} href={it.href} role="menuitem" className={it.narrow ? "md:!hidden" : undefined} onClick={() => setOpen(false)}>{it.label}</Link>)}
+          {children}
         </div>
       )}
     </div>

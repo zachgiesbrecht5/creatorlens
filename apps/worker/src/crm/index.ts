@@ -58,7 +58,7 @@ export async function runCrm(sb: SupabaseClient): Promise<void> {
     // the same deal opened twice, once from an email and once by a tracker
     if (due.sheets || due.mail) { try { changed = (await foldInboxTwins(ctx, deals)) > 0 || changed; } catch (e: any) { log("twins failed", String(e?.message || e).slice(0, 200)); } }
     if (due.live) { last.live = now; try { changed = (await detectLive(ctx, deals)) > 0 || changed; } catch (e: any) { log("live failed", String(e?.message || e).slice(0, 200)); } }
-    // drafts read everyone's mailbox, so they keep their own slower clock; a big folder is finished over the next few passes
+    // drafts are read a message at a time, so they keep their own slower clock; a big folder is finished over the next few passes
     if (due.drafts) { last.drafts = now; try { await syncAddresses(ctx); if ((await syncDrafts(ctx)) > 0) last.drafts = now - EVERY.drafts + 6 * 60e3; } catch (e: any) { log("drafts failed", String(e?.message || e).slice(0, 200)); } }
     if (due.plays) { last.plays = now; try { await syncPlays(ctx, deals); } catch (e: any) { log("plays failed", String(e?.message || e).slice(0, 200)); } }
     if (due.nudges || changed) { last.nudges = now; try { await syncNudges(ctx, deals); } catch (e: any) { log("nudges failed", String(e?.message || e).slice(0, 200)); } }

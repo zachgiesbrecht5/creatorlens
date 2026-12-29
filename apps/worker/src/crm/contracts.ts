@@ -5,7 +5,7 @@
 // Each signed contract is matched to the creator's deal with that brand and stamps booked_at with the signing time.
 // Ones it can't place wait on the board for a person. It keeps its own place in the mailbox, separate from the
 // main reader, and looking at a thread twice changes nothing.
-import { esignSignal, isEsignSender, isDealPaperwork, contractSigned, contractCandidates, findCreators, subjectBrand, cleanSubject, normEmail, emailsIn, crmKey, offBooks, dealStage, localDate, stripAccents, type ContractMsg } from "@creatorlens/engine";
+import { shortName, esignSignal, isEsignSender, isDealPaperwork, contractSigned, contractCandidates, findCreators, subjectBrand, cleanSubject, normEmail, emailsIn, crmKey, offBooks, dealStage, localDate, stripAccents, type ContractMsg } from "@creatorlens/engine";
 import { googleToken, gmailList, gmailThread, header, GmailError } from "./google";
 import { type Ctx, type Deal, applyEvent, logEvent, patchDeal, saveSettings, log } from "./store";
 
@@ -121,7 +121,7 @@ async function place(ctx: Ctx, deals: Deal[], s: Signal, mailbox: string): Promi
   const brand = th?.brand || subjectBrand(s.text, ctx.roster) || null;
   const stillOpen = mine.filter((d) => !d.booked_at && ["negotiating", "booked", "production", "live"].includes(dealStage(d)));
   const candidates = [...new Set([...c.open, ...stillOpen])].slice(0, 8).map((d) => d.id);
-  const ok = await logEvent(ctx, { source: "gmail", ref: s.ref, kind: "signed", status: "pending", rosterId: who?.id || null, brand, summary: `Contract signed${who ? ` for ${first(who.name)}` : ""}: ${s.doc}`.slice(0, 300), payload: { brand, doc: s.doc, signed_at: s.at, candidates }, url, at: s.at });
+  const ok = await logEvent(ctx, { source: "gmail", ref: s.ref, kind: "signed", status: "pending", rosterId: who?.id || null, brand, summary: `Contract signed${who ? ` for ${shortName(who.name)}` : ""}: ${s.doc}`.slice(0, 300), payload: { brand, doc: s.doc, signed_at: s.at, candidates }, url, at: s.at });
   return ok ? "waiting" : "known";
 }
 

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { crmKey } from "@creatorlens/engine";
+import { addWorkdays, crmKey } from "@creatorlens/engine";
 import { supabaseAdmin } from "@/lib/supabase";
-import { crmUser } from "@/lib/crm";
+import { crmUser, mergeSettings } from "@/lib/crm";
 import { CREATOR_OK, PLAY_KINDS } from "@/lib/crm-format";
 
 const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
@@ -11,11 +11,19 @@ const words = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
 // POST { id, action: "sent" | "done" | "reopen" | "snooze" | "lost" | "drop" | "edit", until?, note?, due_on?, owner_id?, creator_ok? }
 // POST { add: { kind, brand, title, creator, due_on, owner_id, why } }     a line of your own
 // POST { draft: "userId|draftId" }                                       this draft is fine, stop flagging it
+// POST { drafts: true | false }                                          check my own saved drafts, or stop
 export async function POST(req: NextRequest) {
   const me = await crmUser(); if (!me) return NextResponse.json({ error: "Not for this account" }, { status: 403 });
   const b = await req.json().catch(() => ({})); const sb = supabaseAdmin(); const now = new Date().toISOString(); const first = me.name.split(" ")[0];
   const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
   const teammate = async (id: unknown) => { const { data: p } = await sb.from("profiles").select("id,org_id,role").eq("id", String(id || "")).maybeSingle(); return p && p.org_id === me.orgId && p.role !== "creator" ? p.id as string : null; };
+
+  if (typeof b.drafts === "boolean") {
+    const on = new Set<string>((me.settings.drafts_for as string[]) || []); if (b.drafts) on.add(me.id); else on.delete(me.id);
+    if (!(await mergeSettings(me.orgId, { drafts_for: [...on] }))) return bad("Couldn't save. Try again.", 500);
+    if (!b.drafts) await sb.from("crm_drafts").delete().eq("org_id", me.orgId).eq("user_id", me.id);
+    return NextResponse.json({ ok: true });
+  }
 
   if (b.draft) {
     const [user, id] = String(b.draft).split("|"); if (!user || !id) return bad("Which draft?");
@@ -43,7 +51,7 @@ export async function POST(req: NextRequest) {
   }
   const note = b.note !== undefined ? words(b.note, 400) || null : undefined; const patch: Record<string, unknown> = {}; let said = "";
   switch (b.action) {
-    case "sent": Object.assign(patch, { status: "waiting", status_at: now, snoozed_until: null }); said = "sent, waiting on them"; break;
+    case "sent": Object.assign(patch, { status: "waiting", status_at: now, due_on: addWorkdays(me.today, 5), snoozed_until: null }); said = "sent, waiting on them"; break;
     case "done": Object.assign(patch, { status: "cleared", status_at: now, closed_by: me.id }); said = "done"; break;
     case "reopen": Object.assign(patch, { status: "open", status_at: now, due_on: me.today, snoozed_until: null, closed_by: null, won_project_id: null }); said = "back on the list"; break;
     case "snooze": if (!isDate(b.until) || b.until <= me.today) return bad("Pick a day after today"); Object.assign(patch, { snoozed_until: b.until }); said = `put off to ${b.until}`; break;

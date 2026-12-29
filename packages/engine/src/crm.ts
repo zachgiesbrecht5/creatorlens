@@ -159,6 +159,12 @@ export function monthLabel(isoDate: string | null | undefined, long = false): st
 
 // ── roster matching ───────────────────────────────────────────────────────
 export type RosterLite = { id: string; name: string; handle?: string | null; aliases?: string[] | null; emails?: string[] | null; creator_email?: string | null };
+/** What the team calls a creator: Milo for "Speedy Drives (Milo)" or "MiloGoesLive", Rosa for "Kitchen by Rosa", "ABC Tech" as it is, and otherwise the first name. */
+export function shortName(name: string | null | undefined): string {
+  const n = String(name || "").trim(); const inside = n.match(/\(([^)]+)\)\s*$/)?.[1]?.trim(); if (inside) return inside;
+  const by = n.match(/\sby\s+(\S+)$/i)?.[1] || n.match(/^([A-Z][a-z]{2,})Goes[A-Z]/)?.[1]; if (by) return by;
+  const [a, b] = n.split(/\s+/); return b && /^[A-Z0-9]{2,5}$/.test(a) ? `${a} ${b}` : a;
+}
 /** The roster creator a tracker cell means ("Andy" is Andy Yen, "Cafe Andy" is CafeAndy). Null when it's nobody or ambiguous. */
 export function matchCreator(cell: unknown, roster: RosterLite[]): RosterLite | null {
   const k = crmKey(cell); if (!k) return null;
@@ -663,7 +669,7 @@ export function paymentDue(d: { payment_due_at?: string | null; invoice_sent_at?
 export function computeNudges(input: { deals: NudgeDeal[]; creators: NudgeCreator[]; pendingApprovals: number; admins: string[]; fallbackOwner: string }, today: string): NudgeSpec[] {
   const out: NudgeSpec[] = [];
   const creators = new Map(input.creators.map((c) => [c.id, c]));
-  const first = (id: string) => (creators.get(id)?.name || "Creator").split(/\s+/)[0];
+  const first = (id: string) => shortName(creators.get(id)?.name) || "Creator";
   const full = (id: string) => creators.get(id)?.name || "Creator";
   for (const d of input.deals) {
     const who = d.owner_id || creators.get(d.roster_creator_id)?.manager_id || input.fallbackOwner;

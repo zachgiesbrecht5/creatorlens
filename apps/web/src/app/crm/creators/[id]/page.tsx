@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { addDays, type Term } from "@creatorlens/engine";
+import { addWorkdays, addDays, type Term } from "@creatorlens/engine";
 import { crmUser, loadCrm, loadCalls, loadThreads, sums, usdCad } from "@/lib/crm";
 import { STAGES, STAGE_LABEL, dealNote, money, monthName, day, dayTime, type DealView, type PlanLine, type Strategy } from "@/lib/crm-format";
 import { CrmTop, Face, Tag } from "@/components/crm/bits";
 import { ManagerPick } from "@/components/crm/GoalEdit";
 import { ReviewForm } from "@/components/crm/PlanEdit";
 import { PlayList } from "@/components/crm/PlayList";
-import { inOrder, loadPlays, loadTerms, nextWorkday } from "@/lib/crm-today";
+import { inOrder, loadPlays, loadTerms } from "@/lib/crm-today";
 import { supabaseAdmin } from "@/lib/supabase";
 import { planSettings, type Review } from "@/lib/crm-plan";
 import { quarterMonths } from "@/lib/crm-plan-data";
@@ -103,7 +103,7 @@ export default async function CreatorPage({ params }: { params: Promise<{ id: st
           {moves.length > 0 && (
             <section className="sec">
               <div className="sec-head"><h2>Next moves</h2><span className="count">{moves.length}</span>{moves.length > 6 && <div className="tools"><Link className="text-btn" href={`/crm/queue?creator=${c.id}`}>All of them</Link></div>}</div>
-              <PlayList plays={moves.slice(0, 6)} people={data.people} admin={me.admin} owners={me.admin} dates={{ tomorrow: nextWorkday(me.today, 1), week: nextWorkday(me.today, 5) }} />
+              <PlayList plays={moves.slice(0, 6)} people={data.people} admin={me.admin} owners={me.admin} dates={{ tomorrow: addWorkdays(me.today, 1), week: addWorkdays(me.today, 5) }} />
             </section>
           )}
           <section className="sec">

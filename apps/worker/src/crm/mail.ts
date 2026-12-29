@@ -8,7 +8,7 @@
 // Read-only: nothing is sent, labelled, or marked read.
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  parseWise, parseIcs, parseOffer, unquote, acceptanceSignal, isOfferSubject, subjectBrand, findCreators, matchCreator, brandSimilarity, dealStage, dealForEvent,
+  shortName, parseWise, parseIcs, parseOffer, unquote, acceptanceSignal, isOfferSubject, subjectBrand, findCreators, matchCreator, brandSimilarity, dealStage, dealForEvent,
   normEmail, emailsIn, domainOf, crmKey, money, occurrences, cleanSubject, askIn, STAGE_LABEL, type CrmEventKind, type EventPayload,
 } from "@creatorlens/engine";
 import { googleToken, gmailList, gmailMessage, header, bodyText, calendarText, firstLink, GmailError } from "./google";
@@ -112,7 +112,7 @@ async function onWise(ctx: Ctx, deals: Deal[], m: Mail): Promise<string> {
   const byRef = mine.filter((d) => !!w.reference && brandSimilarity(w.reference, d.brand) >= 0.7);
   const both = byAmount.filter((d) => byRef.includes(d));
   const pick = both.length === 1 ? both[0] : !both.length && byAmount.length === 1 ? byAmount[0] : null;
-  const summary = `${money(w.amount, w.currency)} paid out to ${first(who.name)}${w.reference ? ` (${w.reference})` : ""}`;
+  const summary = `${money(w.amount, w.currency)} paid out to ${shortName(who.name)}${w.reference ? ` (${w.reference})` : ""}`;
   const payload = { amount: w.amount, currency: w.currency, reference: w.reference };
   if (pick) { await applyEvent(ctx, deals, { kind: "payout", payload, deal: pick, rosterId: who.id, brand: pick.brand, ownerId: null, source: "wise", ref: `wise:out:${m.id}`, summary, url: m.url, at: m.at, create: false }); return "wise_out"; }
   await logEvent(ctx, { source: "wise", ref: `wise:out:${m.id}`, kind: "payout", status: "pending", rosterId: who.id, summary, payload: { ...payload, candidates: [...new Set([...byRef, ...byAmount, ...mine])].slice(0, 6).map((d) => d.id) }, url: m.url, at: m.at });
@@ -177,7 +177,7 @@ async function onOffer(ctx: Ctx, deals: Deal[], m: Mail): Promise<string | null>
     if (!who) return null;
     const payload: EventPayload = { brand: offer.brand, rate: offer.rate, currency: offer.currency, deliverables: offer.deliverables, usage: offer.usage, exclusivity: offer.exclusivity, timeline: offer.timeline };
     const deal = dealForEvent("offer", offer.brand, dealsOf(deals, who.id));
-    await applyEvent(ctx, deals, { kind: "offer", payload, deal, rosterId: who.id, brand: offer.brand, ownerId: ownerOf(ctx, m), source: "gmail", ref: `gmail:${m.id}:offer`, summary: `Offer sent to ${first(who.name)}: ${offer.brand}${offer.rate ? `, ${money(offer.rate, offer.currency)}` : ""}`, url: m.url, at: m.at, create: true, threadId: m.threadId });
+    await applyEvent(ctx, deals, { kind: "offer", payload, deal, rosterId: who.id, brand: offer.brand, ownerId: ownerOf(ctx, m), source: "gmail", ref: `gmail:${m.id}:offer`, summary: `Offer sent to ${shortName(who.name)}: ${offer.brand}${offer.rate ? `, ${money(offer.rate, offer.currency)}` : ""}`, url: m.url, at: m.at, create: true, threadId: m.threadId });
     if (!byAddr || hits.length <= 1) await learnAddresses(ctx, who.id, m.to);
     return "offer";
   }
@@ -194,11 +194,11 @@ async function onOffer(ctx: Ctx, deals: Deal[], m: Mail): Promise<string | null>
   if (signal === "accept") {
     const deal = dealForEvent("accepted", brand, mine);
     const payload: EventPayload = quoted ? { brand, rate: quoted.rate, currency: quoted.currency, deliverables: quoted.deliverables, usage: quoted.usage, exclusivity: quoted.exclusivity, timeline: quoted.timeline } : { brand };
-    await applyEvent(ctx, deals, { kind: "accepted", payload, deal, rosterId: who.id, brand, ownerId: ownerOf(ctx, m), source: "gmail", ref: `gmail:${m.id}:accepted`, summary: `${first(who.name)} said yes to ${brand}`, url: m.url, at: m.at, create: !!quoted?.rate, threadId: m.threadId });
+    await applyEvent(ctx, deals, { kind: "accepted", payload, deal, rosterId: who.id, brand, ownerId: ownerOf(ctx, m), source: "gmail", ref: `gmail:${m.id}:accepted`, summary: `${shortName(who.name)} said yes to ${brand}`, url: m.url, at: m.at, create: !!quoted?.rate, threadId: m.threadId });
     return "accept";
   }
   const deal = dealForEvent("lost", brand, mine);
-  if (deal) await applyEvent(ctx, deals, { kind: "lost", payload: { reason: `${first(who.name)} passed` }, deal, rosterId: who.id, brand, ownerId: null, source: "gmail", ref: `gmail:${m.id}:lost`, summary: `${first(who.name)} passed on ${brand}`, url: m.url, at: m.at, create: false });
+  if (deal) await applyEvent(ctx, deals, { kind: "lost", payload: { reason: `${shortName(who.name)} passed` }, deal, rosterId: who.id, brand, ownerId: null, source: "gmail", ref: `gmail:${m.id}:lost`, summary: `${shortName(who.name)} passed on ${brand}`, url: m.url, at: m.at, create: false });
   return "accept";
 }
 
@@ -296,7 +296,7 @@ Reply ONLY with JSON: {"items":[{"n":1,"kind":"offer|booked|dates|content|live|i
     const deal = dealForEvent(kind, brand, dealsOf(deals, rosterId));
     const isDate = (s: unknown) => (typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null);
     const payload: EventPayload = { brand, rate: typeof it.rate === "number" && it.rate > 0 ? it.rate : null, currency: it.currency === "CAD" ? "CAD" : it.currency === "USD" ? "USD" : null, deliverables: typeof it.deliverables === "string" ? it.deliverables.slice(0, 500) : null, due: isDate(it.due), live: isDate(it.live), live_url: typeof it.live_url === "string" && /^https?:\/\//.test(it.live_url) ? it.live_url.slice(0, 300) : null, net_terms: typeof it.net_terms === "number" ? it.net_terms : null, reason: typeof it.reason === "string" ? it.reason : null, contact_email: q.m.sent ? null : q.m.fromEmail, confidence: Number(it.confidence) };
-    const who = first(ctx.rosterById.get(rosterId)?.name || "");
+    const who = shortName(ctx.rosterById.get(rosterId)?.name);
     // a brand naming a price, or confirming at one, starts the deal (in negotiation) instead of waiting for a click
     const starts = (kind === "offer" || kind === "booked") && !!payload.rate && Number(it.confidence || 0) >= 0.75;
     const r = await applyEvent(ctx, deals, { kind, payload, deal, rosterId, brand, ownerId: ownerOf(ctx, q.m), source: "gmail", ref: `gmail:${q.m.id}:${kind}`, summary: String(it.summary || `${brand} x ${who}: ${kind}`).slice(0, 300), url: q.m.url, at: q.m.at, create: starts, threadId: q.m.threadId });

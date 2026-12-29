@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  acquirePlays, addWorkdays, askIn, blockedBy, bookChecks, comebackPlays, comparePlays, draftFlags, dueBucket, exclusion, expandPlays, growPlays, inboxTwins, outreachCheck, parseExclusions, playFlow, replyPlays, termPlays, trackerCreators, wonBy, workday,
+  acquirePlays, addWorkdays, askIn, blockedBy, clashChecks, logContact, bookChecks, comebackPlays, comparePlays, draftFlags, dueBucket, exclusion, expandPlays, growPlays, inboxTwins, outreachCheck, parseExclusions, playFlow, replyPlays, termPlays, trackerCreators, wonBy, workday,
   type CheckInput, type PlayCreator, type PlayDeal, type PlayThread, type Spender, type BookRow, type Term, type TrackerLite, type TwinDeal,
 } from "./plays";
 
@@ -19,6 +19,7 @@ const base = { creators, ownerFallback: "m1" };
 describe("days", () => {
   it("moves weekends to Monday and counts working days", () => {
     expect(workday("2027-01-09")).toBe("2027-01-11"); expect(workday("2027-01-10")).toBe("2027-01-11"); expect(workday("2027-01-08")).toBe("2027-01-08");
+    expect(workday("2027-01-01")).toBe("2027-01-04"); expect(workday("2026-12-25")).toBe("2026-12-28"); expect(addWorkdays("2026-12-31", 1)).toBe("2027-01-04");
     expect(addWorkdays("2027-01-08", 1)).toBe("2027-01-11"); expect(addWorkdays("2027-01-06", 5)).toBe("2027-01-13");
   });
   it("orders by date, then money in writing, then size", () => {
@@ -39,6 +40,18 @@ describe("exclusivity", () => {
     expect(blockedBy(terms, "b", "Meowly", today)).toBeNull();
     expect(blockedBy(terms, "a", "Meowly", "2027-04-19")).toBeNull();
     expect(blockedBy(terms, "a", "Meowly", "2026-12-14")).toBeNull();
+  });
+});
+
+describe("pitches an agreement has closed", () => {
+  const terms = [term({ id: "t1", kind: "exclusivity", rivals: ["Meowly", "HomeLock"], keywords: ["cat food"], starts_on: "2026-12-15", ends_on: "2027-04-18" })];
+  const run = (o: any = {}) => clashChecks({ ...base, threads: [], deals: [], tracker: [], terms, ...o }, today);
+  it("warns about the answer before anyone says yes to it", () => {
+    const log = [row({ brand: "Meowly Treats", brand_key: "meowlytreats", date_sent: "2026-12-08", creator_ids: ["a"] }), row({ brand: "Meowly Treats", brand_key: "meowlytreats", date_sent: "2026-11-20", creator_ids: ["a"] }), row({ brand: "Meowly", brand_key: "meowly", date_sent: "2026-12-08", creator_ids: ["b"] }), row({ brand: "Home Extension", brand_key: "homeextension", date_sent: "2026-12-08", creator_ids: ["a"] })];
+    expect(run({ tracker: log })).toEqual([{ key: "clash:a|meowlytreats", owner_id: "m1", roster_creator_id: "a", project_id: null, title: "Meowly Treats got a pitch for Ana on Dec 8", detail: "The Purrfect agreement closes cat food until Apr 18. If they answer, offer dates after that, or somebody else." }]);
+    expect(run({ tracker: [{ ...log[0], date_sent: "2026-09-01" }] })).toEqual([]);
+    expect(run({ threads: [thread({ thread_id: "t", brand: "Meowly", last_outbound_at: "2027-01-02T10:00:00Z", owner_id: "m9" })] })).toMatchObject([{ owner_id: "m9", title: "Meowly got a pitch for Ana on Jan 2" }]);
+    expect(run({ deals: [deal({ id: "d1", brand: "Meowly", stage: "negotiating" })], tracker: log.slice(0, 1) }).map((x) => [x.project_id, x.title])).toEqual([["d1", "Meowly x Ana clashes with the Purrfect agreement"], [null, "Meowly Treats got a pitch for Ana on Dec 8"]]);
   });
 });
 
@@ -99,7 +112,7 @@ describe("before you write", () => {
     const t = thread({ thread_id: "t1", last_inbound_at: "2026-12-28T10:00:00Z", last_outbound_at: "2026-12-29T10:00:00Z", url: "link" });
     expect(ask({ threads: [{ ...t, ownerName: "Kim" }] })).toMatchObject({ level: "stop", lines: [{ code: "live_talk", url: "link", text: "Already talking about Ana: last email Dec 29, Kim's thread. Reply there instead." }] });
     expect(ask({ threads: [{ ...t, roster_creator_id: "b", creatorName: "Ben Okoro" }] })).toMatchObject({ level: "look", lines: [{ code: "other_talk" }] });
-    expect(ask({ threads: [{ ...t, last_inbound_at: null }] }).level).toBe("clear");      // we wrote, they never did: the tracker covers that
+    expect(codes(ask({ threads: [{ ...t, last_inbound_at: null }] }))).toEqual(["pitched"]);      // we wrote and they never did: a pitch, not a conversation
   });
   it("respects the do-not-pitch list and lets fair-game brands through", () => {
     const no = ask({ tracker: [row({ tab: "exclude", status: "Tue Jul 15 2025 00:00:00 GMT-0500", sent_by: "EXCLUDE", creator: "Outbound" })] });
@@ -132,15 +145,29 @@ describe("drafts that need a look", () => {
   });
 });
 
+describe("a pitch nobody has logged yet", () => {
+  const c = (o: Partial<CheckInput> = {}) => outreachCheck({ today, tz: "America/Vancouver", brand: "Northwind", creator: { id: "a", name: "Ana Reyes", active: true }, terms: [], tracker: [], drafts: [], addresses: [], threads: [{ ...thread({ thread_id: "t1", last_outbound_at: "2027-01-05T20:00:00Z", url: "u" }), ownerName: "Kim", creatorName: "Ana Reyes" }], ...o });
+  it("counts from the inbox", () => {
+    expect(c()).toEqual({ level: "stop", lines: [{ level: "stop", code: "pitched", text: "Ana was pitched to them on Jan 5 by Kim.", url: "u" }] });
+    expect(c({ creator: { id: "b", name: "Ben Okoro", active: true } }).lines[0]).toMatchObject({ level: "look", code: "pitched_other", text: "Kim for Ana Reyes wrote to them on Jan 5. Use a different person there." });
+    // 7 pm on the 5th in Vancouver is already the 6th in London
+    expect(c({ threads: [{ ...thread({ thread_id: "t1", last_outbound_at: "2027-01-06T03:00:00Z" }), ownerName: "Kim", creatorName: "Ana Reyes" }] }).lines[0].code).toBe("pitched");
+    expect(c({ threads: [{ ...thread({ thread_id: "t1", last_outbound_at: "2027-01-06T17:00:00Z" }), ownerName: "Kim", creatorName: "Ana Reyes" }] }).lines[0].code).toBe("today");
+  });
+});
+
 describe("what they asked", () => {
   it("finds the question or the request, in their words", () => {
     expect(askIn("Hi Kim,\n\nHope you had a lovely break! Could you share Ana's rate for two Reels? We'd love to lock this in.\n\nBest,\nMaya")).toBe("Could you share Ana's rate for two Reels?");
     expect(askIn("Hi Kim,\nPlease send the signed agreement by Friday.\nThanks")).toBe("Please send the signed agreement by Friday.");
     expect(askIn("Following up on the draft below, we still need the ad code.")).toBe("Following up on the draft below, we still need the ad code.");
+    // plain-text mail breaks its lines around 75 characters, in the middle of a sentence
+    expect(askIn("Hi Kim,\n\nThanks so much for this! Would it be possible to also link the brand's\nofficial account?\n\nBest,\nMaya")).toBe("Would it be possible to also link the brand's official account?");
   });
   it("leaves thank-yous, sign-offs, old quoted questions and auto-replies alone", () => {
     expect(askIn("Thank you so much! Let me know if you have any questions.")).toBeNull();
     expect(askIn("Sounds good, thanks Kim!")).toBeNull();
+    expect(askIn("Received with thanks!\n\nKind regards,\nMaya\nNorthwind Ltd\nFor all deliveries, please confirm with our team before sending.")).toBeNull();
     expect(askIn("Perfect, thank you.\n\nOn Mon, Jan 4, 2027 at 9:00 AM Kim <kim@house.test> wrote:\n> Could you confirm the date?")).toBeNull();
     expect(askIn("I am currently out of the office. Can you contact Jo instead?")).toBeNull();
   });
@@ -182,8 +209,24 @@ describe("renewals", () => {
     expect(ps.map((p) => p.brand)).toEqual(["Northwind", "Seasonal", "Harbor"]);
     // a talk nobody has touched since spring isn't a talk any more
     expect(comebackPlays({ ...base, deals: [deals[3], deal({ id: "5", brand: "Busy", stage: "negotiating", last_activity_at: "2026-09-01T00:00:00Z" })], threads: [] }, today).map((p) => p.brand)).toEqual(["Busy"]);
-    expect(ps[0].why).toContain("this time last year"); expect(ps[1].why).toContain("9 of their 20 paid creator posts"); expect(ps[2]).toMatchObject({ amount: 9000, amount_basis: "last_paid" });
+    expect(ps[0].why).toContain("They booked Ana in February 2026, so now is when to ask"); expect(ps[1].why).toContain("9 of their 20 paid creator posts"); expect(ps[2]).toMatchObject({ amount: 9000, amount_basis: "last_paid" });
     expect(comebackPlays({ ...base, deals, threads: [thread({ thread_id: "t", brand: "Harbor", last_outbound_at: "2026-12-20T00:00:00Z" })] }, today).map((p) => p.brand)).toEqual(["Northwind", "Seasonal"]);
+    // a teammate's email from their own mailbox is on the outreach log, and that counts as a recent one too
+    expect(comebackPlays({ ...base, deals, threads: [], tracker: [row({ brand_key: "harbor", date_sent: "2026-12-20" })] }, today).map((p) => p.brand)).toEqual(["Northwind", "Seasonal"]);
+    // the amount is their last real job, not the small add-on that came after it
+    expect(comebackPlays({ ...base, deals: [deal({ id: "1", brand: "Northwind", live_at: "2026-02-01", rate: 4000 }), deal({ id: "2", brand: "Northwind usage", live_at: "2026-04-01", rate: 500 })], threads: [], mailSince: "2026-11-20" }, today)[0]).toMatchObject({ amount: 4000 });
+    // two waves are one brand
+    expect(comebackPlays({ ...base, deals: [deal({ id: "1", brand: "Northwind Wave #1", live_at: "2026-04-01" }), deal({ id: "2", brand: "Northwind Wave #2", live_at: "2026-06-01" })], threads: [] }, today).map((p) => [p.title, p.why])).toEqual([["Go back to Northwind about Ana", "They booked Ana 2 times, the last in June 2026."]]);
+    expect(comebackPlays({ ...base, deals: [deal({ id: "1", brand: "Harbor", live_at: "2026-08-01" })], threads: [], mailSince: "2026-11-20" }, today)[0].why).toBe("They booked Ana once, in August 2026. No emails with them since at least Nov 20, 2026.");
+  });
+});
+
+describe("who to write to", () => {
+  it("offers the last address on the outreach log that still works", () => {
+    const log = [row({ brand_key: "northwind", date_sent: "2026-03-01", contact_email: "old@northwind.test" }), row({ brand_key: "northwind", date_sent: "2026-05-01", contact_email: "gone@northwind.test" }), row({ brand_key: "harbor", date_sent: "2026-06-01", contact_email: "x@harbor.test" })];
+    expect(logContact(log, "Northwind Wave #2", new Set())).toEqual({ email: "gone@northwind.test", at: "2026-05-01" });
+    expect(logContact(log, "Northwind", new Set(["gone@northwind.test"]))).toEqual({ email: "old@northwind.test", at: "2026-03-01" });
+    expect(logContact(log, "Oakline", new Set())).toBeNull();
   });
 });
 
@@ -216,6 +259,9 @@ describe("a second creator, a new brand, a bigger agreement", () => {
     const [p, ...rest] = growPlays({ ...base, deals, terms: [], rebooks: [] }, today);
     expect(rest).toHaveLength(0); expect(p).toMatchObject({ kind: "grow", brand: "Northwind", amount: 5500, amount_basis: "last_paid" });
     expect(growPlays({ ...base, deals, terms: [term({ id: "c", kind: "contract", brand: "Northwind", ends_on: "2027-03-31" })], rebooks: [] }, today)).toHaveLength(0);
+    expect(growPlays({ ...base, deals: [deals[0], deal({ id: "2", brand: "Northwind 60 days extension ad usage", live_at: "2026-12-20", rate: 900 })], terms: [], rebooks: [] }, today)).toHaveLength(0);
+    // not while the next one is already being talked about, however the tracker spells them
+    expect(growPlays({ ...base, deals: [...deals, deal({ id: "4", brand: "Northwynd", stage: "negotiating" })], terms: [], rebooks: [] }, today)).toHaveLength(0);
     const live = [deal({ id: "9", brand: "Oakline", stage: "negotiating", rate: 4000, last_activity_at: "2027-01-02T00:00:00Z" })];
     expect(growPlays({ ...base, deals: live, terms: [], rebooks: [{ brand: "Oakline", creators: 10, rebooked: 5 }] }, today)[0]).toMatchObject({ dedupe_key: "series:9", amount: 4000, amount_basis: "asked" });
     expect(growPlays({ ...base, deals: live, terms: [], rebooks: [{ brand: "Oakline", creators: 10, rebooked: 1 }] }, today)).toHaveLength(0);
@@ -231,6 +277,9 @@ describe("following a line through", () => {
     expect(playFlow({ status: "waiting", status_at: at, follow_ups: 0 }, null, today)).toBeNull();
     expect(playFlow({ status: "waiting", status_at: at, follow_ups: 0 }, null, "2027-01-11")).toMatchObject({ status: "open", moved: "quiet", follow_ups: 1 });
     expect(playFlow({ status: "waiting", status_at: at, follow_ups: 2 }, null, "2027-02-11")).toBeNull();
+    // someone picked the day to follow up
+    expect(playFlow({ status: "waiting", status_at: at, follow_ups: 0, due_on: "2027-01-20" }, null, "2027-01-19")).toBeNull();
+    expect(playFlow({ status: "waiting", status_at: at, follow_ups: 0, due_on: "2027-01-20" }, null, "2027-01-20")).toMatchObject({ status: "open", moved: "quiet" });
   });
   it("counts a win only when the contract was signed after the line was opened", () => {
     const p = { roster_creator_id: "a", brand: "Northwind", project_id: null, created_at: "2027-01-01T00:00:00Z" };
@@ -238,6 +287,9 @@ describe("following a line through", () => {
     expect(wonBy(p, [deal({ id: "1", brand: "Northwind", booked_at: "2026-12-05T00:00:00Z", stage: "booked" })])).toBeNull();
     expect(wonBy(p, [deal({ id: "2", brand: "Northwind", booked_month: "2027-01-01", stage: "booked", created_at: "2027-01-04T00:00:00Z" })])?.id).toBe("2");
     expect(wonBy(p, [deal({ id: "2", brand: "Northwind", stage: "negotiating", created_at: "2027-01-04T00:00:00Z" })])).toBeNull();
+    // the old contract being filed late isn't a renewal
+    expect(wonBy({ ...p, kind: "renew", project_id: "1" }, [deal({ id: "1", brand: "Northwind", booked_at: "2027-01-05T00:00:00Z" })])).toBeNull();
+    expect(wonBy({ ...p, kind: "renew", project_id: "1" }, [deal({ id: "3", brand: "Northwind", booked_at: "2027-01-05T00:00:00Z", stage: "booked" })])?.id).toBe("3");
     expect(wonBy(p, [deal({ id: "1", brand: "Northwind", booked_at: "2027-01-05T00:00:00Z", stage: "booked", roster_creator_id: "b" })])).toBeNull();
   });
 });
@@ -270,6 +322,11 @@ describe("records that disagree", () => {
   it("says nothing when they agree", () => {
     expect(run([r({ id: "1", thread: { creator: "a", brand: "Northwind" } })], [term({ id: "t", kind: "contract", brand: "Northwind", price: 5000 })])).toEqual([]);
     expect(run([r({ id: "1", offBooks: true }), r({ id: "2", tracked: true, stage: "live" })])).toEqual([]);
+    // $1,000 a month, or two different halves, still adds up to the agreement
+    expect(run([r({ id: "1", tracked: true, stage: "live", rate: 1000 })], [term({ id: "t", kind: "contract", brand: "Northwind", price: 12000 })])).toEqual([]);
+    expect(run([r({ id: "1", tracked: true, stage: "live", rate: 7000 }), r({ id: "2", tracked: true, stage: "live", rate: 5000 })], [term({ id: "t", kind: "contract", brand: "Northwind", price: 12000 })])).toEqual([]);
     expect(run([r({ id: "1" }), r({ id: "2", tracked: true, stage: "live", created_at: "2026-06-01T00:00:00Z" })])).toEqual([]);
+    // last month's job, already invoiced when this one came in
+    expect(run([r({ id: "1", created_at: "2026-12-11T00:00:00Z" }), r({ id: "2", tracked: true, stage: "invoiced", invoice_sent_at: "2026-12-04", rate: 9000 })])).toEqual([]);
   });
 });

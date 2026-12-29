@@ -1,6 +1,6 @@
 // Server side of Today and the queue: whose move each line is, what it's worth on paper, and the four numbers at the top.
 import { supabaseAdmin } from "@/lib/supabase";
-import { addDays, blockedBy, comparePlays, daysBetween, dueBucket, brandSimilarity, type Term } from "@creatorlens/engine";
+import { blockedBy, comparePlays, daysBetween, dueBucket, brandSimilarity, type Term } from "@creatorlens/engine";
 import { bookedMonthOf, inBoth, loadBooked, type BookedLine, type CrmData, type CrmUser } from "@/lib/crm";
 import { day, money, type DealView, type DraftView, type NudgeView, type PlayKind, type PlayStatus, type PlayView } from "@/lib/crm-format";
 
@@ -51,7 +51,7 @@ function unsigned(n: NudgeView & { userId: string }, d: DealView | undefined, to
   if (!d) return null;
   const since = d.accepted_at ? d.accepted_at.slice(0, 10) : null;
   return {
-    id: n.id, nudgeId: n.id, kind: "recover", origin: "auto", title: `Get ${d.brandShort} signed for ${d.creatorFirst}`, why: since ? `Agreed ${day(since)}, no signed contract yet.` : "Agreed, no signed contract yet.", brand: d.brandShort, creatorId: d.creatorId, creatorName: d.creatorName, creatorFirst: creatorFirst || d.creatorFirst, ownerId: n.userId, ownerFirst: n.userName,
+    id: n.id, nudgeId: n.id, kind: "recover", origin: "auto", title: `Get ${d.brandShort} signed for ${d.creatorFirst}`, why: since ? `Agreed ${day(since)}. No signed contract on file.` : "Agreed. No signed contract on file.", brand: d.brandShort, creatorId: d.creatorId, creatorName: d.creatorName, creatorFirst: creatorFirst || d.creatorFirst, ownerId: n.userId, ownerFirst: n.userName,
     due: today, dueText: "today", dueTone: "soon", amount: d.rate, currency: d.currency, basis: d.rate ? "offered" : "none", contact: { name: null, title: null, email: d.contact_email, note: null }, creatorOk: "yes", creatorOkNote: null, facts: [], gaps: [], status: "open", statusAt: n.created_at, followUps: 0,
     snoozed: null, note: null, threadUrl: d.thread_url, dealId: d.id, createdAt: n.created_at, closed: null, won: null,
   };
@@ -82,7 +82,9 @@ export async function deskNumbers(me: CrmUser, data: CrmData, plays: PlayView[],
   const back = (from: number, n: number) => new Set(Array.from({ length: n }, (_, i) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 - from - i, 1)).toISOString().slice(0, 7)));
   const size = (months: Set<string>) => { const l = booked.filter((b) => b.rate && months.has(bookedMonthOf(b, me) || "")); return { n: l.length, avg: l.length ? Math.round(usd(amounts(l)) / l.length) : 0 }; };
   const now = size(back(0, 3)), was = size(back(3, 3)); const own = (id: string | null) => !personId || id === personId;
-  const waiting = data.deals.filter((d) => own(d.ownerId) && !d.booked_at && !d.booked_month && ((d.stage === "negotiating" && d.accepted_at) || d.uncounted));
+  // a yes from the creator and no signature on file, whether or not the booking tracker already counts it
+  const here = new Set(data.creators.filter((c) => c.active).map((c) => c.id));
+  const waiting = data.deals.filter((d) => own(d.ownerId) && here.has(d.creatorId) && d.accepted_at && !d.booked_at && ["negotiating", "booked", "production"].includes(d.stage));
   const won = plays.filter((p) => p.status === "won" && own(p.ownerId));
   return {
     goal, year, started: Number(me.today.slice(0, 4)) >= year, booked: usd(amounts(booked.filter((b) => (bookedMonthOf(b, me) || "").startsWith(String(year))))), unsigned: { n: waiting.length, usd: usd(waiting.map((d) => ({ amount: d.rate, currency: d.currency }))) },
@@ -91,11 +93,12 @@ export async function deskNumbers(me: CrmUser, data: CrmData, plays: PlayView[],
 }
 
 /**
- * Emails that will send themselves, then drafts with something wrong. A mailbox is personal: each person sees their own lines,
- * and an owner looking at someone else's day gets the count, not the subjects.
+ * Emails that will send themselves, then drafts with something wrong. A mailbox is personal: a teammate's is only read once
+ * they've switched it on, each person sees their own lines, and an owner looking at someone else's day gets the count.
  */
-export async function loadDrafts(me: CrmUser, personId: string): Promise<{ planned: DraftView[]; fix: DraftView[]; read: number; hidden: number }> {
-  const sb = supabaseAdmin(); const own = personId === me.id;
+export async function loadDrafts(me: CrmUser, personId: string): Promise<{ on: boolean; optional: boolean; planned: DraftView[]; fix: DraftView[]; read: number; hidden: number; old: number }> {
+  const sb = supabaseAdmin(); const own = personId === me.id; const house = personId === (me.settings.mailbox_user_id || me.ownerId);
+  const on = house || ((me.settings.drafts_for as string[]) || []).includes(personId); if (!on) return { on, optional: true, planned: [], fix: [], read: 0, hidden: 0, old: 0 };
   const [{ data: rows }, { data: box }] = await Promise.all([
     sb.from("crm_drafts").select("user_id,draft_id,message_id,thread_id,to_emails,subject,written_at,send_at,flags,hidden").eq("org_id", me.orgId).eq("user_id", personId).order("written_at", { ascending: false }).limit(2000),
     sb.from("profiles").select("email").eq("id", personId).maybeSingle(),
@@ -103,10 +106,10 @@ export async function loadDrafts(me: CrmUser, personId: string): Promise<{ plann
   const view = (r: any): DraftView => ({ key: `${r.user_id}|${r.draft_id}`, subject: r.subject || "No subject", to: r.to_emails?.length ? `${r.to_emails[0]}${r.to_emails.length > 1 ? ` +${r.to_emails.length - 1}` : ""}` : "nobody", sendAt: r.send_at, writtenAt: r.written_at, flags: r.flags || [], url: mail(box?.email, r.send_at ? "scheduled" : "all", r.thread_id || r.message_id) || "https://mail.google.com" });
   const planned = (rows || []).filter((r) => r.send_at && new Date(r.send_at).getTime() > Date.now()).sort((a, b) => String(a.send_at).localeCompare(String(b.send_at))).map(view);
   const weight = (d: DraftView) => Math.min(...d.flags.map((f) => ["left_creator", "exclusive", "dead_address", "own_address", "no_recipient", "blanks", "outdated", "answered", "twin", "old"].indexOf(f.code)));
-  const fix = (rows || []).filter((r) => !r.send_at && !r.hidden && (r.flags || []).length).map(view).sort((a, b) => weight(a) - weight(b) || b.writtenAt.localeCompare(a.writtenAt));
-  return own ? { planned, fix, read: (rows || []).length, hidden: 0 } : { planned: [], fix: [], read: (rows || []).length, hidden: planned.length + fix.length };
+  const flagged = (rows || []).filter((r) => !r.send_at && !r.hidden && (r.flags || []).length); const wrong = flagged.filter((r) => r.flags.some((f: { code: string }) => f.code !== "old"));      // being old is a reason to reread it, not a mistake in it
+  const old = flagged.length - wrong.length; const fix = wrong.map(view).sort((a, b) => weight(a) - weight(b) || b.writtenAt.localeCompare(a.writtenAt));
+  return own ? { on, optional: !house, planned, fix, read: (rows || []).length, hidden: 0, old } : { on, optional: !house, planned: [], fix: [], read: (rows || []).length, hidden: planned.length + fix.length, old: 0 };
 }
 
 /** "$212,000 in writing": signed, offered by the brand, or priced in a contract. Asks and past prices aren't counted. */
 export const inWriting = (list: PlayView[], fx: number) => { const l = list.filter((p) => ["signed", "offered", "contract_price"].includes(p.basis) && p.amount); return { n: l.length, text: money(inBoth(l.map((p) => ({ amount: p.amount, currency: p.currency })), fx).usd) }; };
-export const nextWorkday = (today: string, n: number) => { let d = today; for (let i = 0; i < n; ) { d = addDays(d, 1); const w = new Date(d + "T12:00:00Z").getUTCDay(); if (w !== 0 && w !== 6) i++; } return d; };
