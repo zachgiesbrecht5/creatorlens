@@ -1,4 +1,4 @@
-import { dealType, trackerBrand, DEAL_TYPE_RANK, BRAND_DISPLAY_ALIAS, type DealType } from "@creatorlens/engine";
+import { dealType, trackerBrand, DEAL_TYPE_RANK, BRAND_DISPLAY_ALIAS, nameFor, ownGuesses, type DealType } from "@creatorlens/engine";
 
 export type ExtBrand = { brand: string; type: DealType; category: string | null; deals: number; confidence: string | null; first_seen: string | null; last_seen: string | null; repeat_partner: boolean; mass_sponsor: boolean; evidence_title: string | null; evidence_url: string | null; evidence: string | null; website: string | null };
 
@@ -23,6 +23,7 @@ export function aggregateDeals(rows: any[], creators: { id: string; handle: stri
   const handleOf = new Map(creators.map((c) => [c.id, c.handle]));
   type Agg = ExtBrand & { _score: number; _days: number[]; _urls: Set<string>; _deals: Set<string> };
   const groups = new Map<string, Agg>();
+  const pair = (p: any) => `${p.creator_id}|${p.brand_id}`, unsure = ownGuesses(rows.map((p) => ({ ...p, brand_id: pair(p) })));   // "(?)" per creator, not per brand
   for (const p of rows) {
     let type = dealType(p.signal_type, p.evidence, handleOf.get(p.creator_id));
     // never drop a row the scanner itself scored as a deal
@@ -30,7 +31,7 @@ export function aggregateDeals(rows: any[], creators: { id: string; handle: stri
     if (type === "Mention" && p.confidence_label === "Medium") type = "Affiliate";
     // a link through an affiliate network is filed under the network's domain: show the brand behind it
     const via = trackerBrand(p.evidence || "");
-    const raw = via ? titleCase(via) : String(p.brands.name);
+    const raw = via ? titleCase(via) : p.brand_id ? nameFor(String(p.brands.name), unsure.has(pair(p))) : String(p.brands.name);
     const name = BRAND_DISPLAY_ALIAS[nkey(raw)] || raw;
     const renamed = via || name !== raw;
     const key = `${p.creator_id}|${nkey(name)}`;

@@ -1,13 +1,14 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { monthlyReport } from "@/lib/report";
+import { reportOrNull } from "@/lib/report";
 
 const base = process.env.NEXT_PUBLIC_APP_URL || "https://sponsorprint.com";
 type P = { params: Promise<{ month: string }> };
 
 export async function generateMetadata({ params }: P): Promise<Metadata> {
   const { month } = await params;
-  const r = await monthlyReport(month);
+  const r = await reportOrNull(month);
+  if (!r) return { title: "Creator sponsors, monthly report" };
   const title = `Most active creator sponsors, ${r.label}`;
   const desc = `${r.brands} brands made ${r.deals} disclosed creator deals in ${r.label}. Top sponsor by vertical, new entrants, and who's spending most, from the Sponsorprint index.`;
   const og = `${base}/api/og/report?month=${month}`;
@@ -16,7 +17,8 @@ export async function generateMetadata({ params }: P): Promise<Metadata> {
 
 export default async function Report({ params }: P) {
   const { month } = await params;
-  const r = await monthlyReport(month);
+  const r = await reportOrNull(month);
+  if (!r) return <article className="mx-auto max-w-4xl"><h1 className="h1">Most active creator sponsors</h1><p className="mt-3 text-[15px] text-muted">This report could not be read just now. Please try again in a minute.</p></article>;
   const delta = r.prevDeals ? Math.round(((r.deals - r.prevDeals) / r.prevDeals) * 100) : null;
   return (
     <article className="mx-auto max-w-4xl">
@@ -53,7 +55,7 @@ export default async function Report({ params }: P) {
 
       <div className="mt-12 rounded-xl bg-fg p-5 text-white">
         <div className="text-[15px] font-semibold">Pull any creator's sponsor print in twenty seconds.</div>
-        <div className="mt-1 text-[13px] text-white/70">Every brand that has paid them, the post that proves it, and who to email. Free to start.</div>
+        <div className="mt-1 text-[13px] text-white/70">The brands in their public partnerships, the post that proves each one, and who to email. Free to start.</div>
         <Link href="/login" className="mt-3 inline-block rounded-md bg-white px-4 py-2 text-[13px] font-semibold text-fg">Try Sponsorprint →</Link>
       </div>
       <p className="num mt-6 text-[10.5px] text-dim">Method: disclosures detected in public captions and descriptions read through the official YouTube and Instagram APIs. Brand names as written by creators, deduplicated. Not a complete record of any brand's spending.</p>

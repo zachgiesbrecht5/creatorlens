@@ -1,31 +1,35 @@
 import { supabaseAdmin } from "@/lib/supabase";
+import { brandKey, siteDomain, statusFrom, type TrackerRow, type TrackerStatus } from "@/lib/tracker-status";
 
-export type TrackerStatus = { state: "clean" | "recent" | "old" | "excluded"; label: string; detail?: string; days?: number; by?: string | null; creator?: string | null; status?: string | null };
-const key = (s: string) => String(s || "").toLowerCase().replace(/\b(the|inc|llc|ltd|co|corp|company)\b/g, "").replace(/[^a-z0-9]/g, "");
-const dom = (w: string | null | undefined) => (w ? String(w).replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "").toLowerCase() : null);
+export type { TrackerStatus } from "@/lib/tracker-status";
 
-/** Tracker status for a set of brands, in one query. Keys are brand ids. */
+/**
+ * Whose synced sheet to read. Your own if you linked one; otherwise the one a teammate linked, so everybody in
+ * the organisation sees the same pitch history. A teammate who never linked a sheet used to be told that every
+ * brand was "not contacted". Roster creators sit in the same organisation and must never see it.
+ */
+async function trackerOwner(userId: string): Promise<string> {
+  const admin = supabaseAdmin();
+  const { data: me } = await admin.from("profiles").select("id,org_id,role,tracker_sheet_id").eq("id", userId).maybeSingle();
+  if (!me || me.tracker_sheet_id || !me.org_id || me.role === "creator") return userId;
+  const { data: mates } = await admin.from("profiles").select("id").eq("org_id", me.org_id).not("tracker_sheet_id", "is", null).order("tracker_synced_at", { ascending: false, nullsFirst: false }).limit(1);
+  return mates?.[0]?.id || userId;
+}
+
+/** Tracker status for a set of brands. Keys are brand ids. */
 export async function trackerStatuses(userId: string, brands: { id: string; name: string; website?: string | null }[]): Promise<Record<string, TrackerStatus>> {
   const out: Record<string, TrackerStatus> = {};
   if (!brands.length) return out;
-  const admin = supabaseAdmin();
-  const keys = [...new Set(brands.map((b) => key(b.name)).filter(Boolean))];
-  const domains = [...new Set(brands.map((b) => dom(b.website)).filter(Boolean))] as string[];
-  const [{ data: byKey }, { data: byDom }] = await Promise.all([
-    keys.length ? admin.from("tracker_rows").select("brand_key,domain,tab,date_sent,sent_by,creator,status").eq("user_id", userId).in("brand_key", keys) : Promise.resolve({ data: [] as any[] }),
-    domains.length ? admin.from("tracker_rows").select("brand_key,domain,tab,date_sent,sent_by,creator,status").eq("user_id", userId).in("domain", domains) : Promise.resolve({ data: [] as any[] }),
-  ]);
-  const rows = [...(byKey || []), ...(byDom || [])];
-  const today = Date.now();
+  const admin = supabaseAdmin(), owner = await trackerOwner(userId);
+  const keys = [...new Set(brands.map((b) => brandKey(b.name)).filter(Boolean))], domains = [...new Set(brands.map((b) => siteDomain(b.website)).filter(Boolean))] as string[];
+  // One request returns at most 1,000 rows and a well-worked brand has dozens, so ask for a few brands at a time.
+  // "*" and not a list of names: last_touch comes with the CRM branch, and naming a column that is not there fails the whole request.
+  const read = async (col: "brand_key" | "domain", vals: string[]) => (await Promise.all(Array.from({ length: Math.ceil(vals.length / 40) }, (_, i) =>
+    admin.from("tracker_rows").select("*").eq("user_id", owner).in(col, vals.slice(i * 40, i * 40 + 40)).order("date_sent", { ascending: false, nullsFirst: true })))).flatMap((r) => (r.data || []) as TrackerRow[]);
+  const rows = [...(await read("brand_key", keys)), ...(await read("domain", domains))];
   for (const b of brands) {
-    const k = key(b.name), d = dom(b.website);
-    const mine = rows.filter((r) => r.brand_key === k || (d && r.domain === d));
-    if (!mine.length) { out[b.id] = { state: "clean", label: "not contacted" }; continue; }
-    if (mine.some((r) => r.tab === "exclude") || mine.some((r) => /replied|inbound|exclude|do not/i.test(String(r.status || "")))) { const r = mine.find((x) => x.tab === "exclude") || mine[0]; out[b.id] = { state: "excluded", label: "do not contact", detail: r.status || "on the exclusion list", by: r.sent_by, creator: r.creator }; continue; }
-    const latest = mine.filter((r) => r.date_sent).sort((a, b) => String(b.date_sent).localeCompare(String(a.date_sent)))[0];
-    if (!latest) { out[b.id] = { state: "old", label: "in tracker" }; continue; }
-    const days = Math.floor((today - new Date(latest.date_sent).getTime()) / 864e5);
-    out[b.id] = days <= 90 ? { state: "recent", label: `pitched ${days}d ago`, detail: [latest.sent_by, latest.creator ? `for ${latest.creator}` : null, latest.status].filter(Boolean).join(" · "), days, by: latest.sent_by, creator: latest.creator, status: latest.status } : { state: "old", label: `pitched ${Math.round(days / 30)}mo ago`, detail: [latest.sent_by, latest.creator ? `for ${latest.creator}` : null, latest.status].filter(Boolean).join(" · "), days, by: latest.sent_by, creator: latest.creator, status: latest.status };
+    const k = brandKey(b.name), d = siteDomain(b.website);
+    out[b.id] = statusFrom(rows.filter((r) => r.brand_key === k || (d && r.domain === d)));
   }
   return out;
 }

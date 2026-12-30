@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { publicPrint, fmtK, monthLabel } from "@/lib/public-print";
 import { PrintTimeline } from "@/components/PrintTimeline";
 import { ShareBar } from "@/components/ShareBar";
+import { readFrom } from "@/lib/coverage";
 
 // The public print. No login, indexable, shareable. Shows who paid the
 // creator and when; the contacts, evidence and pitch live behind sign-in.
@@ -16,7 +17,7 @@ export async function generateMetadata({ params }: P): Promise<Metadata> {
   if (!d) return { title: "Sponsorprint" };
   const name = d.creator.display_name || `@${d.creator.handle}`;
   const title = `${name}'s sponsor print: ${d.brands.length} brands, ${d.deals} deals`;
-  const desc = `Every brand that has publicly sponsored ${name} on ${platform === "youtube" ? "YouTube" : "Instagram"}: ${d.brands.slice(0, 5).map((b) => b.name).join(", ")}${d.brands.length > 5 ? " and more" : ""}.`;
+  const desc = `Brands in ${name}'s public partnerships on ${platform === "youtube" ? "YouTube" : "Instagram"}: ${d.brands.slice(0, 5).map((b) => b.name).join(", ")}${d.brands.length > 5 ? " and more" : ""}. ${d.read.line.short}.`;
   const og = `${base}/api/og/print?platform=${platform}&handle=${encodeURIComponent(d.creator.handle)}`;
   return { title, description: desc, openGraph: { title, description: desc, images: [{ url: og, width: 1200, height: 630 }], type: "article" }, twitter: { card: "summary_large_image", title, description: desc, images: [og] }, alternates: { canonical: `${base}/p/${platform}/${d.creator.handle}` } };
 }
@@ -42,7 +43,9 @@ export default async function PublicPrint({ params }: P) {
           </div>
           <div className="pw-stats"><div><b>{d.brands.length}</b><span>brands</span></div><div><b>{d.deals}</b><span>deals</span></div><div><b className="text-ok">{d.repeats}</b><span>repeat</span></div></div>
         </div>
-        {timeline.length > 0 && <PrintTimeline items={timeline} />}
+        <div className="mt-2 text-[12px] text-muted">{d.read.line.text}</div>
+        {timeline.length > 0 && <PrintTimeline items={timeline} readFrom={readFrom(d.read.coverage)} />}
+        {!d.brands.length && <div className="pw-empty">{d.unclear ? `No brand is clear enough to list. ${d.unclear} post${d.unclear === 1 ? " says it is" : "s say they are"} paid without making the brand plain.` : d.read.line.empty}</div>}
         <div className="pw-head"><span>brand</span><span>category</span><span>first</span><span>last</span><span>deals</span></div>
         {d.brands.map((b) => (
           <div key={b.id} className="pub-row">
@@ -53,7 +56,7 @@ export default async function PublicPrint({ params }: P) {
             <span className="num text-[12px]">{b.deals}</span>
           </div>
         ))}
-        <div className="pw-foot"><span>{d.brands.length} brands · {d.deals} deals · public posts only</span><span>sponsorprint.com</span></div>
+        <div className="pw-foot"><span>{d.brands.length} brands · {d.deals} deals · {d.read.line.short.toLowerCase()}</span><span>sponsorprint.com</span></div>
         <div className="rc-tear" />
       </div>
       <ShareBar url={url} name={name} og={`${base}/api/og/print?platform=${platform}&handle=${encodeURIComponent(c.handle)}`} />

@@ -20,7 +20,7 @@ export function UnlockCreator({ platform, handle, signedIn, brands }: { platform
       <div className="label mb-2">Locked</div>
       <h2 className="h2 text-xl">{brands} brand{brands === 1 ? "" : "s"} found for @{handle}</h2>
       <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted">
-        Scan this creator to see every sponsor, the post that proves each deal, and the contact behind each brand. Recently indexed creators cost nothing.
+        Scan this creator to see their sponsors, the post that proves each deal, and the contact behind each brand. Recently indexed creators cost nothing.
       </p>
       {signedIn ? (
         <button onClick={unlock} disabled={busy} className="btn-primary mt-6">{busy ? "Scanning…" : "Scan and unlock"}</button>

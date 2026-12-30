@@ -10,9 +10,9 @@ import { Beacon } from "@/components/Beacon";
 
 export const metadata: Metadata = {
   title: "Sponsorprint",
-  description: "Pull a creator's sponsor print: every brand that has paid them, the post that proves it, and the person to email.",
+  description: "Pull a creator's sponsor print: the brands in their public partnerships, the post that proves each one, and the person to email.",
   icons: { icon: [{ url: "/favicon.ico" }, { url: "/icon.svg", type: "image/svg+xml" }, { url: "/favicon-32.png", sizes: "32x32", type: "image/png" }], apple: "/apple-touch-icon.png" },
-  openGraph: { title: "Sponsorprint", description: "Every brand a creator has been paid by. Printed in twenty seconds.", images: ["/icon-512.png"] },
+  openGraph: { title: "Sponsorprint", description: "The brands in a creator's public partnerships. Printed in twenty seconds.", images: ["/icon-512.png"] },
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {

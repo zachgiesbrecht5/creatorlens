@@ -4,6 +4,7 @@ import Link from "next/link";
 import { PrinterMachine } from "@/components/PrinterMachine";
 import { PrintTimeline, type TL } from "@/components/PrintTimeline";
 import { ContactCard, type ContactInfo } from "./ContactCard";
+import { unverified } from "@/lib/unverified";
 
 export type WallCard = {
   creator_id: string; brand_id: string; brand: string; is_mass_sponsor: boolean; deals: number; platforms: string[];
@@ -17,19 +18,23 @@ export type RosterCreator = { id: string; name: string; handle: string | null; p
 
 type Creator = { id: string; handle: string; platform: string; displayName: string };
 
-export function BrandWall({ cards, creator, signedIn, roster, header, timeline, why, pitchFor }: { cards: WallCard[]; creator: Creator; signedIn: boolean; roster: RosterCreator[]; header?: React.ReactNode; timeline?: TL[]; why?: Record<string, { why: string; season: string | null }>; pitchFor?: string | null }) {
+/** What the print read, in the shared wording, plus paid posts whose brand is not named and the first month read. */
+export type ReadNote = { text: string; short: string; complete: boolean; empty: string; unnamed: number; from: string | null };
+const unnamedNote = (n: number) => (n ? `${n} post${n === 1 ? "" : "s"} say${n === 1 ? "s" : ""} ${n === 1 ? "it is" : "they are"} paid without naming the brand.` : "");
+
+export function BrandWall({ cards, creator, read, signedIn, roster, header, timeline, why, pitchFor }: { cards: WallCard[]; creator: Creator; read: ReadNote; signedIn: boolean; roster: RosterCreator[]; header?: React.ReactNode; timeline?: TL[]; why?: Record<string, { why: string; season: string | null }>; pitchFor?: string | null }) {
   const [minLabel, setMinLabel] = useState<"High" | "Medium" | "Low">("Medium");
   const [hideMass, setHideMass] = useState(false);
   const [showDead, setShowDead] = useState(false);
   const [showSelf, setShowSelf] = useState(false);
-  const [open, setOpen] = useState<string | null>(() => (pitchFor ? (cards.find((c) => !c.is_self_brand && !c.is_mass_sponsor && c.site_status !== "dead")?.brand_id || null) : null));
+  const [open, setOpen] = useState<string | null>(() => (pitchFor ? (cards.find((c) => !c.is_self_brand && !c.is_mass_sponsor && !unverified(c))?.brand_id || null) : null));
   const [sort, setSort] = useState<"recent" | "deals" | "confidence">("recent");
   const [contacts, setContacts] = useState<Record<string, ContactInfo | "loading">>({});
   const [gone, setGone] = useState<Set<string>>(new Set());
   const rank = { High: 3, Medium: 2, Low: 1 };
-  const dead = cards.filter((c) => c.site_status === "dead").length;
+  const dead = cards.filter(unverified).length;
   const self = cards.filter((c) => c.is_self_brand).length;
-  const shown = cards.filter((c) => !gone.has(c.brand_id) && rank[c.best_label] >= rank[minLabel] && !(hideMass && c.is_mass_sponsor) && (showDead || c.site_status !== "dead") && (showSelf || !c.is_self_brand));
+  const shown = cards.filter((c) => !gone.has(c.brand_id) && rank[c.best_label] >= rank[minLabel] && !(hideMass && c.is_mass_sponsor) && (showDead || !unverified(c)) && (showSelf || !c.is_self_brand));
 
   async function reject(brandId: string, scope: "pair" | "brand") {
     setGone((g) => new Set(g).add(brandId));
@@ -60,10 +65,10 @@ export function BrandWall({ cards, creator, signedIn, roster, header, timeline, 
   const lcdIdle = `${cards.length} BRANDS ✓ TEAR`;
   if (!cards.length) return (
     <div className="mt-8">
-      <div className="pw-machine"><PrinterMachine lcd="NO DEALS FOUND" /></div>
+      <div className="pw-machine"><PrinterMachine lcd={read.complete && !read.unnamed ? "NO DEALS FOUND" : "NONE FOUND YET"} /></div>
       <div className="pw">
         {header}
-        <div className="pw-empty">No disclosed partnerships in the window. Either nothing was tagged, or the scan is still filling in.</div>
+        <div className="pw-empty">{read.empty} {unnamedNote(read.unnamed)}</div>
         <div className="rc-tear" />
       </div>
     </div>
@@ -103,7 +108,7 @@ export function BrandWall({ cards, creator, signedIn, roster, header, timeline, 
       <div className="pw-machine"><PrinterMachine lcd={lcdIdle} /></div>
       <div className="pw">
         {header}
-        {timeline && timeline.length > 0 && <div data-tour="map"><PrintTimeline items={timeline} onPick={(id) => { setOpen(id); document.getElementById(`row-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" }); }} /></div>}
+        {timeline && timeline.length > 0 && <div data-tour="map"><PrintTimeline items={timeline} readFrom={read.from} onPick={(id) => { setOpen(id); document.getElementById(`row-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" }); }} /></div>}
         <div className="pw-head" data-tour="rows">
           <span className="pw-brandcol">brand</span>
           <span className="pw-evcol">evidence</span>
@@ -111,6 +116,7 @@ export function BrandWall({ cards, creator, signedIn, roster, header, timeline, 
           <span className="pw-dealscol">deals</span>
           <span className="pw-confcol">conf.</span>
         </div>
+        {!sorted.length && <div className="pw-empty">Nothing on this print is certain enough to list. {cards.length} lower-confidence, unverified or creator-owned name{cards.length === 1 ? " is" : "s are"} hidden by the filters above. {unnamedNote(read.unnamed)}</div>}
         {sorted.map((c, i) => {
           const isOpen = open === c.brand_id;
           return (
@@ -161,7 +167,7 @@ export function BrandWall({ cards, creator, signedIn, roster, header, timeline, 
         })}
         <div className="pw-foot">
           <span>{sorted.length} brands · {sorted.reduce((s, c) => s + Number(c.deals), 0)} deals · {sorted.filter((c) => c.repeat_partner).length} repeat</span>
-          <span>public posts only</span>
+          <span title={read.text}>{read.short}{read.unnamed ? ` · ${read.unnamed} paid with no brand named` : ""}</span>
         </div>
         <div className="rc-tear" />
       </div>

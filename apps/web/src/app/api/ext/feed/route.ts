@@ -77,7 +77,7 @@ export async function GET(req: NextRequest) {
     const base = [c.display_name || c.handle, `@${c.handle}`, c.platform === "youtube" ? "YouTube" : "Instagram", c.followers ?? "", c.category || ""];
     const tail = [printUrl(c), day(when(c)), day(c.last_scanned_at)];
     const brands = walls.get(c.id) || [];
-    if (!brands.length) rows.push([...base, "(no deals found)", "", "", "", "", "", "", "", "", "", "", ...tail]);
+    if (!brands.length) rows.push([...base, "(none found in the posts read)", "", "", "", "", "", "", "", "", "", "", ...tail]);
     for (const b of brands) {
       rows.push([...base, b.brand, TYPE_LABEL[b.type], b.category || "", b.deals, b.confidence || "", day(b.first_seen), day(b.last_seen), b.repeat_partner ? "Yes" : "", b.evidence_title || "", b.evidence_url || "", b.website || "", ...tail]);
       if (rows.length > MAX_ROWS) break;

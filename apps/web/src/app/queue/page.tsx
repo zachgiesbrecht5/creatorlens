@@ -1,7 +1,11 @@
 import Link from "next/link";
+import { isMarkedPaid } from "@creatorlens/engine";
 import { redirect } from "next/navigation";
 import { supabaseAdmin, currentProfile } from "@/lib/supabase";
 import { CorrectionsTable, FeedbackList } from "@/components/ListenPanel";
+import { SourceHealth } from "@/components/SourceHealth";
+import { ReviewBrands, ReviewDeals, ShadowReview, type ReviewBrand, type ReviewDeal, type ShadowRow } from "@/components/ReviewList";
+import { connectionState } from "@/lib/source-state";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +22,15 @@ async function removeJob(formData: FormData) {
   redirect("/queue");
 }
 
+/** Mark every alert up to now as seen. The rows stay. */
+async function clearAlerts() {
+  "use server";
+  const profile = await currentProfile();
+  if (profile?.plan !== "admin") return;
+  await supabaseAdmin().from("alerts").update({ acked: true }).eq("acked", false).lte("created_at", new Date().toISOString());
+  redirect("/queue");
+}
+
 // Team-wide queue: what everyone is scanning right now, and the house quota.
 export default async function Queue() {
   const admin = supabaseAdmin();
@@ -28,8 +41,19 @@ export default async function Queue() {
   const [{ data: jobs }, { data: quota }, { data: tokens }] = await Promise.all([
     admin.from("scan_jobs").select("id,user_id,platform,handle,status,error,items_checked,rows_found,quota_units,created_at,finished_at,profiles(full_name)").order("created_at", { ascending: false }).limit(60),
     admin.from("house_quota").select("yt_units").eq("day", day).maybeSingle(),
-    admin.from("ig_connections").select("ig_username,healthy,cooldown_until,calls_this_hour"),
+    admin.from("ig_connections").select("ig_username,healthy,cooldown_until,calls_this_hour,last_error,token_expires_at,api_host"),
   ]);
+  // What the scanner was not sure about. All three lists stay empty until migrations 0079 and 0080 are in.
+  const [{ data: rd, count: dealsWaiting }, { data: rb }, { data: sh }, { data: marked }] = await Promise.all([
+    admin.from("partnerships").select("id,platform,evidence,content_url,published_at,signal_type,brands!inner(name),creators!partnerships_creator_id_fkey!inner(handle)", { count: "exact" }).eq("needs_review", true).eq("status", "auto").order("scanned_at", { ascending: false }).limit(25),
+    admin.from("brands").select("id,name,review_reason,deal_count").not("review_reason", "is", null).order("deal_count", { ascending: false }).limit(25),
+    admin.from("detector_shadow").select("id,content_url,content_title,v1,v2,creators!inner(handle)").is("verdict", null).order("created_at", { ascending: false }).limit(25),
+    admin.from("detector_shadow").select("verdict").not("verdict", "is", null).limit(1000),
+  ]);
+  const reviewDeals: ReviewDeal[] = (rd || []).map((r: any) => ({ id: r.id, brand: r.brands.name, creator: r.creators.handle, platform: r.platform, evidence: r.evidence, url: r.content_url, published_at: r.published_at, signal: r.signal_type, marked: isMarkedPaid(r.signal_type) }));
+  const reviewBrands: ReviewBrand[] = (rb || []).map((b: any) => ({ id: b.id, name: b.name, reason: b.review_reason, deals: b.deal_count }));
+  const shadowRows: ShadowRow[] = (sh || []).map((s: any) => ({ id: s.id, creator: s.creators.handle, url: s.content_url, title: s.content_title, v1: s.v1 || [], v2: s.v2 || [] }));
+  const votes = (v: string) => (marked || []).filter((t) => t.verdict === v).length;
   // Outside intel: what managers who aren't in the house are scanning and pitching.
   const { data: houseOrgs } = await admin.from("orgs").select("id").eq("is_house", true);
   const houseIds = (houseOrgs || []).map((o) => o.id);
@@ -85,6 +109,16 @@ export default async function Queue() {
   const used = quota?.yt_units ?? 0;
   return (
     <div>
+      <SourceHealth />
+
+      <section className="card mb-6 p-5">
+        <h2 className="text-[15px] font-semibold tracking-tight">Needs a person{dealsWaiting ? ` · ${dealsWaiting.toLocaleString("en-US")} posts` : ""}{reviewBrands.length ? ` · ${reviewBrands.length} brand${reviewBrands.length === 1 ? "" : "s"}` : ""}</h2>
+        <div className="mt-3 grid gap-8 lg:grid-cols-2">
+          <div><div className="label mb-1">paid posts with an unsure brand</div><ReviewDeals rows={reviewDeals} /></div>
+          <div><div className="label mb-1">brands the model wanted to hide</div><ReviewBrands rows={reviewBrands} /></div>
+        </div>
+        {(shadowRows.length > 0 || (marked || []).length > 0) && <div className="mt-6"><div className="label mb-1">where the two detectors disagree{(marked || []).length ? ` · so far: new right ${votes("v2")}, current right ${votes("v1")}, both ${votes("both")}, neither ${votes("neither")}` : ""}</div><ShadowReview rows={shadowRows} /></div>}
+      </section>
 
       {/* Health */}
       <div className="mb-6 grid gap-3 md:grid-cols-4">
@@ -121,6 +155,7 @@ export default async function Queue() {
       </div>
       {alerts && alerts.length > 0 && (
         <div className="card mb-6 overflow-x-auto">
+          <form action={clearAlerts} className="flex items-baseline justify-between px-4 pt-3"><span className="label">latest {alerts.length}</span><button className="num text-[11px] text-muted hover:text-accent">mark all as seen</button></form>
           <table className="tbl"><thead><tr><th>When</th><th>Source</th><th>What</th><th>Detail</th></tr></thead>
             <tbody>{alerts.map((a) => <tr key={a.id}><td className="num text-[11px] text-muted">{new Date(a.created_at).toLocaleString()}</td><td>{a.source}</td><td className="font-medium">{a.message}</td><td className="num max-w-md truncate text-[11px] text-muted" title={JSON.stringify(a.detail)}>{JSON.stringify(a.detail)}</td></tr>)}</tbody>
           </table>
@@ -139,7 +174,7 @@ export default async function Queue() {
           <div className="label">Instagram token pool</div>
           <ul className="mt-2 space-y-1 text-sm">
             {(tokens || []).map((t) => (
-              <li key={t.ig_username} className="flex justify-between"><span>@{t.ig_username}</span><span className="num text-[10px] text-muted">{t.cooldown_until && new Date(t.cooldown_until) > new Date() ? "cooling down" : t.healthy ? `${t.calls_this_hour} calls this hour` : "unhealthy"}</span></li>
+              <li key={t.ig_username} className="flex justify-between"><span>@{t.ig_username}</span><span className="num text-[10px] text-muted">{(() => { const s = connectionState(t as any); return s.state === "ok" ? `${t.calls_this_hour} calls this hour` : s.say; })()}</span></li>
             ))}
             {!tokens?.length && <li className="text-muted">No Instagram accounts connected. <Link className="text-accent hover:underline" href="/settings">Connect one.</Link></li>}
           </ul>

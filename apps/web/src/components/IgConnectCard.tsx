@@ -1,17 +1,26 @@
 import { supabaseAdmin } from "@/lib/supabase";
+import { connectionState } from "@/lib/source-state";
 
-type Conn = { ig_username: string; healthy: boolean | null; cooldown_until: string | null; owned: boolean | null; api_host?: string | null; token_expires_at?: string | null };
+type Conn = { ig_username: string; healthy: boolean | null; cooldown_until: string | null; owned: boolean | null; api_host?: string | null; token_expires_at?: string | null; last_error?: string | null };
 
 /** The Instagram connection, where people can see it. Not connected: a card with the button. Connected: one
  *  status line. Each connected account adds its own hourly allowance (200 calls) to the pool and, when it
  *  sits in the business portfolio, its own insights (saves, shares, reach). */
 export async function IgConnectCard({ userId, next, who = "manager", status }: { userId: string; next: string; who?: "manager" | "creator"; status?: string }) {
-  const { data } = await supabaseAdmin().from("ig_connections").select("ig_username,healthy,cooldown_until,owned,api_host,token_expires_at").eq("user_id", userId);
+  const { data } = await supabaseAdmin().from("ig_connections").select("ig_username,healthy,cooldown_until,owned,api_host,token_expires_at,last_error").eq("user_id", userId);
   const conns = (data || []) as Conn[];
   // creators sign in with Instagram itself (no Facebook Page, no portfolio); managers use Facebook Login for Business
   const href = who === "creator" ? `/api/ig/ig-connect?next=${encodeURIComponent(next)}` : `/api/ig/connect?next=${encodeURIComponent(next)}`;
   const expiring = conns.some((c) => c.token_expires_at && new Date(c.token_expires_at).getTime() - Date.now() < 7 * 864e5);
-  const cooling = conns.some((c) => c.cooldown_until && new Date(c.cooldown_until) > new Date());
+  const cooling = conns.some((c) => connectionState(c).state === "slow"), dead = conns.filter((c) => connectionState(c).state === "broken");
+  if (dead.length) {
+    return (
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-bad/30 bg-badSoft px-4 py-3 text-[13px]">
+        <span><b>{dead.map((c) => `@${c.ig_username}`).join(", ")}</b> {dead.length === 1 ? "is" : "are"} no longer connected. Instagram stopped accepting the login, so it adds nothing to scans until you reconnect it.</span>
+        <a href={href} className="btn-dark whitespace-nowrap">Reconnect Instagram</a>
+      </div>
+    );
+  }
   if (conns.length) {
     return (
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-2.5 text-[12.5px]">

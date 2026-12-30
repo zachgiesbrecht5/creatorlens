@@ -1,9 +1,16 @@
 import { supabaseAdmin, grantCreatorAccess } from "@/lib/supabase";
 import { track } from "@/lib/track";
 import { resolveChannel, isValidIgUsername } from "@creatorlens/engine";
+import { printCoverage } from "@/lib/coverage";
 
 const FRESH_DAYS = 14;
 const isFresh = (iso: string) => Date.now() - new Date(iso).getTime() < FRESH_DAYS * 86400000;
+
+/** Good enough to hand over instead of printing again: recent, and not one of the short background scans. */
+export async function isGoodCopy(c: { id: string; last_scanned_at: string | null; platform: string; handle: string; external_id?: string | null } | null): Promise<boolean> {
+  if (!c?.last_scanned_at || !isFresh(c.last_scanned_at)) return false;
+  return (await printCoverage(c)).coverage?.stopped !== "quick";
+}
 
 export type StartScanResult =
   | { ok: true; handle: string; cached: boolean; jobId?: string; piggyback?: boolean }
@@ -35,8 +42,8 @@ export async function startScan(userId: string, input: { platform?: unknown; han
     const ch = await resolveChannel(process.env.YT_API_KEY!, handle).catch(() => null);
     if (!ch) return { ok: false, status: 404, error: "Channel not found. Try the @handle from the channel URL." };
     handle = (ch.handle || ch.id).replace(/^@/, "");
-    const { data: cached } = await admin.from("creators").select("id,last_scanned_at").eq("platform", "youtube").eq("external_id", ch.id).maybeSingle();
-    if (!force && cached?.last_scanned_at && isFresh(cached.last_scanned_at)) {
+    const { data: cached } = await admin.from("creators").select("id,platform,handle,external_id,last_scanned_at").eq("platform", "youtube").eq("external_id", ch.id).maybeSingle();
+    if (!force && (await isGoodCopy(cached))) {
       await grantCreatorAccess(userId, "youtube", handle); await grantCreatorAccess(userId, "youtube", ch.id);
       track(userId, "print_cached", props());
       return { ok: true, handle, cached: true };
@@ -44,8 +51,8 @@ export async function startScan(userId: string, input: { platform?: unknown; han
   } else {
     handle = handle.toLowerCase();
     if (!isValidIgUsername(handle)) return { ok: false, status: 400, error: "That is not a valid Instagram username" };
-    const { data: cached } = await admin.from("creators").select("id,last_scanned_at").eq("platform", "instagram").eq("handle", handle).maybeSingle();
-    if (!force && cached?.last_scanned_at && isFresh(cached.last_scanned_at)) {
+    const { data: cached } = await admin.from("creators").select("id,platform,handle,external_id,last_scanned_at").eq("platform", "instagram").eq("handle", handle).maybeSingle();
+    if (!force && (await isGoodCopy(cached))) {
       await grantCreatorAccess(userId, "instagram", handle);
       track(userId, "print_cached", props());
       return { ok: true, handle, cached: true };

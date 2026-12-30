@@ -2,7 +2,7 @@
 import { useState } from "react";
 export function ShareBar({ url, name, og }: { url: string; name: string; og: string }) {
   const [copied, setCopied] = useState(false);
-  const text = `${name}'s sponsor print: every brand that has paid them, on one receipt.`;
+  const text = `${name}'s sponsor print: the brands in their public partnerships, on one receipt.`;
   return (
     <div className="mt-4 flex flex-wrap items-center gap-2">
       <button onClick={async () => { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1500); }} className="btn-dark !py-1.5 !text-[12px]">{copied ? "copied ✓" : "copy link"}</button>

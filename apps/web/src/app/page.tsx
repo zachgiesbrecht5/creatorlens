@@ -14,6 +14,7 @@ import { supabaseAdmin, currentAccess } from "@/lib/supabase";
 import { unstable_cache } from "next/cache";
 import { fmt } from "@/lib/fmt";
 import { IgConnectCard } from "@/components/IgConnectCard";
+import { SourceWarning } from "@/components/SourceHealth";
 import { Workspace } from "@/components/Workspace";
 
 export const dynamic = "force-dynamic";
@@ -92,7 +93,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
           <div className="md:col-span-6">
             <h1 className="h1 max-w-xl text-white">Pull a creator&apos;s sponsor print.</h1>
             <p className="mt-6 max-w-lg text-lg leading-relaxed text-white/70">
-              Every brand that has paid them, the post that proves it, and the person to email. Twenty seconds from a handle to a pitch for your own talent.
+              The brands in their public partnerships, the post that proves each one, and the person to email. Twenty seconds from a handle to a pitch for your own talent.
             </p>
             <div className="mt-8 max-w-xl">
               <div data-tour="search"><SearchBox signedIn={!!user} cta="Pull the print" /></div>
@@ -106,6 +107,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
       </section>
       )}
 
+      {user && insider && <SourceWarning admin={!!seesAll} />}
       {user && insider && <div className="mt-6"><IgConnectCard userId={user.id} next="/" status={sp.ig} /></div>}
       {watchNew > 0 && <Link href="/watchlist" className="mt-6 flex items-center justify-between rounded-lg border border-ok/30 bg-okSoft/60 px-4 py-3 text-[13px] hover:border-ok"><span><b>{watchNew}</b> creator{watchNew === 1 ? "" : "s"} on your watchlist picked up new brands this week</span><span className="num text-[11px] text-ok">see what's new →</span></Link>}
       {journey && <div className="mt-6" data-tour="journey"><Journey s={journey} compact /></div>}
@@ -183,8 +185,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
       <section className="mt-20">
         <h2 className="h2">From handle to pitch</h2>
         <div className="rail mt-8 grid gap-10 md:grid-cols-3">
-          <Stop title="Type a handle" body="YouTube or Instagram. Up to two years of videos or the last hundred posts are read in about twenty seconds. If someone already pulled this print, it opens instantly and costs nothing." />
-          <Stop title="Read the print" body="Every sponsor, gifted deal and affiliate, with the caption line that gave it away and a link to the post. Brands that came back are marked repeat, because a brand that books twice is the one to call." />
+          <Stop title="Type a handle" body="YouTube or Instagram. Up to two years of videos or the latest 250 posts are read in about twenty seconds. If someone already pulled this print, it opens instantly and costs nothing." />
+          <Stop title="Read the print" body="The sponsors, gifted deals and affiliates we found, with the caption line that gave it away and a link to the post. Brands that came back are marked repeat, because a brand that books twice is the one to call." />
           <Stop title="Pitch your talent" body="Hover a brand for the right person. One click writes the email in your voice, for the creator you represent, using this brand's real creator history as the reason to say yes. It opens in your Gmail. You send it." />
         </div>
       </section>

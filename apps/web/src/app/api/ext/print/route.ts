@@ -3,6 +3,7 @@ import { profileFromKey } from "@/lib/api-key";
 import { supabaseAdmin, canSeeCreator } from "@/lib/supabase";
 import { startScan } from "@/lib/scan-start";
 import { track } from "@/lib/track";
+import { printCoverage } from "@/lib/coverage";
 import { cleanRef, cleanIgRef, keyIsInsider, findCreator, brandRows, printUrl, feedUrl, scoutFeedUrl, TYPE_LABEL } from "@/lib/ext";
 
 // Sponsorprint Chrome extension (YouTube and Instagram).
@@ -51,6 +52,7 @@ export async function GET(req: NextRequest) {
   const canSee = await canSeeCreator(profile.id, profile.plan === "admin", creator);
   // Sponsored, gifted and affiliate rows. Bare links and hashtags (mentions) stay on the full print only.
   const all = (await brandRows([creator], true)).get(creator.id) || [];
+  const read = await printCoverage(creator as any);
   const brands = all.filter((x) => x.type !== "Mention").map((x) => ({ ...x, type_label: TYPE_LABEL[x.type] }));
   return NextResponse.json({
     ok: true, platform, printed: true, scanning, failed,
@@ -59,6 +61,8 @@ export async function GET(req: NextRequest) {
     creator: { handle: creator.handle, name: creator.display_name || creator.handle, followers: creator.followers, category: creator.category, last_scanned_at: creator.last_scanned_at },
     brand_count: brands.length,
     low_count: all.length - brands.length,
+    // what the print is based on, in the site's own words, so the extension never says "no deals" about posts nobody read
+    coverage: { ...read.line, unnamed: read.unnamed, failed_at: read.failedAt },
     // Not yet opened by this user: the count shows on the badge, the list arrives after one click (free for cached prints).
     brands: canSee ? brands : [],
     print_url: printUrl(creator),
