@@ -26,6 +26,8 @@ export interface YtVideo {
   durationSeconds: number;
   channelId?: string;
   channelTitle?: string;
+  /** YouTube's "includes paid promotion" setting. Only read when asked for; null when the answer has no such field. */
+  paidFlag?: boolean | null;
 }
 
 export interface QuotaMeter { units: number }
@@ -80,6 +82,11 @@ export async function searchChannels(apiKey: string, query: string, max = 8, met
 
 /** All video IDs newer than cutoff. 1 unit per 50 videos. */
 export async function listVideoIds(apiKey: string, uploadsPlaylist: string, cutoff: Date, meter?: QuotaMeter, maxPages = 100): Promise<string[]> {
+  return (await listVideos(apiKey, uploadsPlaylist, cutoff, meter, maxPages)).ids;
+}
+
+/** The same list, plus why it stopped: "window" (reached the cutoff), "end" (no more videos) or "post_limit" (ran out of pages). */
+export async function listVideos(apiKey: string, uploadsPlaylist: string, cutoff: Date, meter?: QuotaMeter, maxPages = 100): Promise<{ ids: string[]; stopped: "window" | "end" | "post_limit" }> {
   const ids: string[] = [];
   let pageToken: string | undefined;
   for (let page = 0; page < maxPages; page++) {
@@ -93,10 +100,11 @@ export async function listVideoIds(apiKey: string, uploadsPlaylist: string, cuto
       if (cd.videoPublishedAt && new Date(cd.videoPublishedAt) < cutoff) { reachedCutoff = true; break; }
       ids.push(cd.videoId);
     }
-    if (reachedCutoff || !json.nextPageToken) break;
+    if (reachedCutoff) return { ids, stopped: "window" };
+    if (!json.nextPageToken) return { ids, stopped: "end" };
     pageToken = json.nextPageToken;
   }
-  return ids;
+  return { ids, stopped: "post_limit" };
 }
 
 function isoDurationToSeconds(d: string): number {
@@ -105,12 +113,12 @@ function isoDurationToSeconds(d: string): number {
   return Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0);
 }
 
-/** Video details in batches of 50. 1 unit per batch. */
-export async function getVideos(apiKey: string, ids: string[], meter?: QuotaMeter): Promise<YtVideo[]> {
+/** Video details in batches of 50. 1 unit per batch, with or without the paid-promotion flag. */
+export async function getVideos(apiKey: string, ids: string[], meter?: QuotaMeter, opts: { paidFlag?: boolean } = {}): Promise<YtVideo[]> {
   const out: YtVideo[] = [];
   for (let i = 0; i < ids.length; i += 50) {
     const batch = ids.slice(i, i + 50);
-    const json = await ytGet(apiKey, "videos", { part: "snippet,statistics,contentDetails", id: batch.join(",") }, meter);
+    const json = await ytGet(apiKey, "videos", { part: "snippet,statistics,contentDetails" + (opts.paidFlag ? ",paidProductPlacementDetails" : ""), id: batch.join(",") }, meter);
     for (const v of json.items || []) {
       const sn = v.snippet || {};
       out.push({
@@ -124,6 +132,7 @@ export async function getVideos(apiKey: string, ids: string[], meter?: QuotaMete
         durationSeconds: isoDurationToSeconds(v.contentDetails?.duration),
         channelId: sn.channelId || "",
         channelTitle: sn.channelTitle || "",
+        ...(opts.paidFlag ? { paidFlag: typeof v.paidProductPlacementDetails?.hasPaidProductPlacement === "boolean" ? v.paidProductPlacementDetails.hasPaidProductPlacement : null } : {}),
       });
     }
   }

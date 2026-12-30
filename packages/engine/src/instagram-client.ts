@@ -151,18 +151,21 @@ export function igReach(posts: IgRecentPost[] | null | undefined, now = Date.now
 }
 
 /** Profile + up to maxPosts recent posts via business_discovery. */
-export async function fetchIgCreator(token: IgToken, username: string, maxPosts = 100, pageSize = 50): Promise<{ profile: IgProfile; posts: IgPost[] }> {
+export async function fetchIgCreator(token: IgToken, username: string, maxPosts = 100, pageSize = 50): Promise<{ profile: IgProfile; posts: IgPost[]; reachedEnd: boolean; limited?: IgRateLimitError }> {
   const clean = username.trim().replace(/^@/, "").toLowerCase();
   if (!isValidIgUsername(clean)) throw new Error(`"${username}" is not a valid IG username`);
   const fields = "id,caption,permalink,timestamp,like_count,comments_count,media_type,thumbnail_url,media_url";
   const posts: IgPost[] = [];
   let after: string | null = null;
   let profile: IgProfile | null = null;
+  let reachedEnd = false, limited: IgRateLimitError | undefined;
 
-  while (posts.length < maxPosts) {
+  for (let page = 0; posts.length < maxPosts && page < Math.ceil(maxPosts / pageSize) * 2 + 2; page++) {
     const media = `media.limit(${pageSize})${after ? `.after(${after})` : ""}{${fields}}`;
     const inner = after ? media : `username,name,followers_count,media_count,biography,profile_picture_url,${media}`;
-    const json = await graph(token, `fields=${encodeURIComponent(`business_discovery.username(${clean}){${inner}}`)}`);
+    let json: any;
+    try { json = await graph(token, `fields=${encodeURIComponent(`business_discovery.username(${clean}){${inner}}`)}`); }
+    catch (e) { if (e instanceof IgRateLimitError && posts.length >= 250) { limited = e; break; } throw e; }      // a long read that runs into the limit keeps what it has; an ordinary one is tried again later
     const bd = json.business_discovery;
     if (!bd) throw new Error(`No business_discovery data for @${clean} (private, personal, or nonexistent account)`);
     if (!profile) {
@@ -173,15 +176,17 @@ export async function fetchIgCreator(token: IgToken, username: string, maxPosts 
       };
     }
     const m = bd.media;
-    if (!m?.data?.length) break;
+    if (!m?.data?.length) { reachedEnd = true; break; }
     for (const p of m.data) {
       posts.push({ id: p.id, caption: p.caption || "", permalink: p.permalink || "", timestamp: p.timestamp || "",
         likes: Number(p.like_count || 0), comments: Number(p.comments_count || 0), mediaType: p.media_type || "", cover: p.thumbnail_url || (p.media_type === "IMAGE" || p.media_type === "CAROUSEL_ALBUM" ? p.media_url : null) || null, video: p.media_type === "VIDEO" ? p.media_url || null : null });
     }
     after = m.paging?.cursors?.after || null;
-    if (!after || m.data.length < pageSize) break;
+    // Meta can return a short page in the middle of an account (it drops posts it will not show), so a short
+    // page only means the end once the account's own post count is reached or there is no next page.
+    if (!after || (m.data.length < pageSize && posts.length >= (profile?.mediaCount || 0))) { reachedEnd = true; break; }
   }
-  return { profile: profile!, posts: posts.slice(0, maxPosts) };
+  return { profile: profile!, posts: posts.slice(0, maxPosts), reachedEnd: reachedEnd && posts.length <= maxPosts, ...(limited ? { limited } : {}) };
 }
 
 export type IgHashtagPost = { id: string; permalink: string; timestamp: string; caption: string; mediaType: string; likes: number; comments: number; edge: "top" | "recent" };

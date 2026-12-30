@@ -2,9 +2,15 @@
 // normalized rows. No storage here; the worker persists.
 
 import { detectYouTube, buildSelfRefKeys } from "./youtube";
+import { detectYouTubeV2 } from "./youtube-v2";
 import { detectInstagram } from "./instagram";
-import { resolveChannel, listVideoIds, getVideos, type QuotaMeter, type YtChannel } from "./youtube-client";
-import { fetchIgCreator, type IgToken, type IgProfile } from "./instagram-client";
+import { detectInstagramV2, type DetectContext } from "./instagram-v2";
+import { nameKey } from "./brand-names";
+import { relationshipOf, type Relationship } from "./relationship";
+import { shortcodeOf, type LabelledPost } from "./branded-content";
+import { reachedAll, type Coverage } from "./coverage";
+import { resolveChannel, listVideos, getVideos, type QuotaMeter, type YtChannel, type YtVideo } from "./youtube-client";
+import { fetchIgCreator, type IgPost, type IgToken, type IgProfile } from "./instagram-client";
 
 export type Platform = "youtube" | "instagram";
 
@@ -24,7 +30,19 @@ export interface PartnershipRow {
   publishedAt: string;
   views: number;          // views on YT, likes on IG
   thumbnail: string;
+  /** What kind of relationship the evidence supports. Kept apart from confidence. Second detector only. */
+  relationship?: Relationship;
+  /** A person should look: commercial for certain, brand or kind of deal not. Second detector only. */
+  review?: boolean;
+  /** Where the brand came from: "label", "flag", "partner_tag", "handle", "phrase_paid"… Second detector only. */
+  sources?: string[];
 }
+
+/** v1: the detector in production. v2: the second one. shadow: v1 is stored, v2 runs beside it and only the differences are kept. */
+export type DetectorMode = "v1" | "v2" | "shadow";
+export interface ShadowDiff { contentId: string; url: string; title: string; before: string[]; after: string[] }
+/** The text that was read, kept so detection can be run again without fetching. Instagram only. */
+export interface ReadItem { contentId: string; url: string; publishedAt: string; text: string; kind: string; metric: number }
 
 export interface ScanResult {
   platform: Platform;
@@ -43,6 +61,14 @@ export interface ScanResult {
   mentions?: { handle: string; count: number }[];
   /** Top posts in the window by the platform's main metric, plus a format/hook read. */
   performance?: Performance;
+  /** How much was read and why reading stopped. */
+  coverage?: Coverage;
+  /** Content ids read in this scan. A stored row for one of these that was not found again is out of date. */
+  readIds?: string[];
+  items?: ReadItem[];
+  shadow?: ShadowDiff[];
+  /** Instagram's request limit ended a long read early. What was read is here; the login needs a rest. */
+  limited?: { message: string; appWide: boolean };
 }
 export interface TopPost { title: string; url: string; published_at: string; metric: number; metric_label: string; kind: string; hook: string; sponsored: boolean; cover?: string | null; on_screen?: string | null; video?: string | null; spoken?: string | null; on_video?: string | null; audio?: "voice" | "music" | "silent" | "unread" | null; lyrics?: string | null }
 export interface Opener { key: string; label: string; count: number; avg: number; mult: number | null; examples: string[]; /** up to three posts that open this way, newest first */ urls?: string[] }
@@ -106,7 +132,20 @@ function summarizePerformance(items: { title: string; url: string; published_at:
   };
 }
 
-export interface YtScanOptions { lookbackDays?: number; maxVideos?: number }
+export interface YtScanOptions { lookbackDays?: number; maxVideos?: number; detector?: DetectorMode }
+
+type Bare = Omit<PartnershipRow, "platform" | "contentId" | "contentTitle" | "contentUrl" | "publishedAt" | "views" | "thumbnail">;
+const visible = (rows: Bare[]) => rows.filter((r) => r.confidenceLabel !== "Low" && !/ \(\?\)$/.test(r.brand)).map((r) => r.brand.toLowerCase()).sort();
+const describe = (rows: Bare[]) => rows.filter((r) => r.confidenceLabel !== "Low").map((r) => `${r.brand} [${r.confidenceLabel}] ${r.signalType}`);
+function diff(shadow: ShadowDiff[], at: { contentId: string; url: string; title: string }, before: Bare[], after: Bare[]) {
+  if (visible(before).join("|") !== visible(after).join("|") || before.filter((r) => r.confidenceLabel !== "Low").length !== after.filter((r) => r.confidenceLabel !== "Low").length) shadow.push({ ...at, before: describe(before), after: describe(after) });
+}
+const dates = (xs: string[]) => { const d = xs.filter(Boolean).sort(); return { oldest: d[0] || null, newest: d[d.length - 1] || null }; };
+
+const ytV1 = (v: YtVideo, selfKeys: Record<string, boolean>): Bare[] => detectYouTube({ title: v.title, description: v.description, tags: v.tags }, selfKeys)
+  .map((d) => ({ brand: d.brand, confidenceScore: d.confidenceScore, confidenceLabel: d.confidenceLabel, signalType: d.signals, evidence: d.evidence, isMassSponsor: d.isMassSponsor }));
+const ytV2 = (v: YtVideo, selfKeys: Record<string, boolean>): Bare[] => detectYouTubeV2({ title: v.title, description: v.description, tags: v.tags, paidFlag: v.paidFlag, channelTitle: v.channelTitle }, selfKeys)
+  .map((d) => ({ brand: d.brand, confidenceScore: d.confidenceScore, confidenceLabel: d.confidenceLabel, signalType: d.signals, evidence: d.evidence, isMassSponsor: d.isMassSponsor, relationship: d.relationship, review: d.review, sources: d.sources }));
 
 export async function scanYouTube(apiKey: string, handleOrId: string, opts: YtScanOptions = {}): Promise<ScanResult> {
   const meter: QuotaMeter = { units: 0 };
@@ -114,20 +153,17 @@ export async function scanYouTube(apiKey: string, handleOrId: string, opts: YtSc
   if (!channel) throw new Error(`Channel not found: ${handleOrId}`);
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - (opts.lookbackDays ?? 730));
-  let ids = await listVideoIds(apiKey, channel.uploadsPlaylist, cutoff, meter);
-  if (opts.maxVideos) ids = ids.slice(0, opts.maxVideos);
-  const videos = await getVideos(apiKey, ids, meter);
+  const mode = opts.detector ?? "v1";
+  const listed = await listVideos(apiKey, channel.uploadsPlaylist, cutoff, meter);
+  const ids = opts.maxVideos ? listed.ids.slice(0, opts.maxVideos) : listed.ids;
+  const videos = await getVideos(apiKey, ids, meter, { paidFlag: mode !== "v1" });
   const selfKeys = buildSelfRefKeys(channel.title, channel.handle);
-  const rows: PartnershipRow[] = [];
+  const rows: PartnershipRow[] = [], shadow: ShadowDiff[] = [];
   for (const v of videos) {
-    for (const d of detectYouTube({ title: v.title, description: v.description, tags: v.tags }, selfKeys)) {
-      rows.push({
-        platform: "youtube", brand: d.brand, confidenceScore: d.confidenceScore, confidenceLabel: d.confidenceLabel,
-        signalType: d.signals, evidence: d.evidence, isMassSponsor: d.isMassSponsor,
-        contentId: v.id, contentTitle: v.title, contentUrl: `https://www.youtube.com/watch?v=${v.id}`,
-        publishedAt: v.publishedAt, views: v.views, thumbnail: v.thumbnail,
-      });
-    }
+    const url = `https://www.youtube.com/watch?v=${v.id}`;
+    const found = mode === "v2" ? ytV2(v, selfKeys) : ytV1(v, selfKeys);
+    if (mode === "shadow") diff(shadow, { contentId: v.id, url, title: v.title }, found, ytV2(v, selfKeys));
+    for (const d of found) rows.push({ platform: "youtube", ...d, contentId: v.id, contentTitle: v.title, contentUrl: url, publishedAt: v.publishedAt, views: v.views, thumbnail: v.thumbnail });
   }
   dropBoilerplate(rows, videos.length);
   const sponsoredIds = new Set(rows.map((r) => r.contentId));
@@ -138,14 +174,32 @@ export async function scanYouTube(apiKey: string, handleOrId: string, opts: YtSc
     creator: { externalId: channel.id, handle: channel.handle.replace(/^@/, ""), displayName: channel.title,
       followers: channel.subs, avatar: channel.thumbnail, bio: channel.description },
     itemsChecked: videos.length, rows, quotaUnits: meter.units, performance: ytPerf,
+    coverage: {
+      platform: "youtube", detector: mode === "v2" ? "v2" : "v1", read: videos.length, total: null, ...dates(videos.map((v) => v.publishedAt)),
+      stopped: ids.length < listed.ids.length ? "quick" : listed.stopped, window_days: opts.lookbackDays ?? 730,
+      sources: mode === "v2" ? ["text", "youtube_flag"] : ["text"], at: new Date().toISOString(),
+    },
+    readIds: videos.map((v) => v.id),
+    ...(mode === "shadow" ? { shadow } : {}),
   };
 }
 
-export async function scanInstagram(token: IgToken, username: string, maxPosts = 250): Promise<ScanResult> {
-  const { profile, posts } = await fetchIgCreator(token, username, maxPosts);
-  const rows: PartnershipRow[] = [];
+export interface IgScanOptions {
+  detector?: DetectorMode;
+  /** What the second detector knows besides the caption: creator handles we track, brand handles on file. */
+  context?: DetectContext;
+  /** Posts Meta's paid-partnership library lists for this creator. Leave out when that source was not read. */
+  labels?: LabelledPost[];
+  /** A short background scan, limited on purpose. */
+  quick?: boolean;
+}
+
+export async function scanInstagram(token: IgToken, username: string, maxPosts = 250, opts: IgScanOptions = {}): Promise<ScanResult> {
+  const mode = opts.detector ?? "v1";
+  const { profile, posts, reachedEnd, limited } = await fetchIgCreator(token, username, maxPosts);
+  const rows: PartnershipRow[] = [], shadow: ShadowDiff[] = [];
   // brand handle: an @mention or #XPartner tag whose letters match the brand name
-  const norm = (x: string) => String(x || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const norm = nameKey;
   const handleFor = (caption: string, brand: string, own: string): string | null => {
     const b = norm(brand.replace(/\s*\(\?\)$/, "")); if (b.length < 3) return null;
     const cands = new Set<string>();
@@ -154,19 +208,26 @@ export async function scanInstagram(token: IgToken, username: string, maxPosts =
     for (const h of cands) { const n = norm(h).replace(/(official|us|usa|uk|global|hq|shop|store|co)$/, ""); if (!n || n === norm(own)) continue; if (n === b || n.startsWith(b) || b.startsWith(n) || (n.length >= 5 && b.includes(n))) return h.toLowerCase(); }
     return null;
   };
+  const labels = new Map<string, LabelledPost>();
+  const own = profile.username.toLowerCase();
+  for (const l of opts.labels || []) if (l.shortcode && l.partners.length && (l.creator.handle === null || l.creator.handle === own)) labels.set(l.shortcode, l);   // the library also returns posts where this account was the brand
+  const partnersOf = (l?: LabelledPost) => (l ? l.partners.map((x) => x.handle || x.name).filter(Boolean) : []);
+  const v1 = (p: IgPost): Bare[] => detectInstagram(p.caption, profile.username).map((f) => ({ brand: f.brand, brandHandle: handleFor(p.caption, f.brand, profile.username), confidenceScore: f.score, confidenceLabel: f.label, signalType: f.type, evidence: f.evidence, isMassSponsor: f.isMassSponsor }));
+  const v2 = (caption: string, partners: string[]): Bare[] => detectInstagramV2(caption, profile.username, { ownName: profile.name, ...opts.context, ...(partners.length ? { labelPartners: partners } : {}) }).map((f) => ({ brand: f.brand, brandHandle: f.handle, confidenceScore: f.score, confidenceLabel: f.label, signalType: f.type, evidence: f.evidence, isMassSponsor: f.isMassSponsor, relationship: f.relationship, review: f.review, sources: f.sources }));
+  const matched = new Set<string>();
   for (const p of posts) {
-    for (const f of detectInstagram(p.caption, profile.username)) {
-      rows.push({
-        platform: "instagram", brand: f.brand, brandHandle: handleFor(p.caption, f.brand, profile.username), confidenceScore: f.score, confidenceLabel: f.label,
-        signalType: f.type, evidence: f.evidence, isMassSponsor: f.isMassSponsor,
-        contentId: p.id, contentTitle: (p.caption || "").substring(0, 80).replace(/\s+/g, " "),
-        contentUrl: p.permalink, publishedAt: p.timestamp, views: p.likes, thumbnail: "",
-      });
-    }
+    const code = shortcodeOf(p.permalink), l = code ? labels.get(code) : undefined; if (l && code) matched.add(code);
+    const title = (p.caption || "").substring(0, 80).replace(/\s+/g, " ");
+    const found = mode === "v2" ? v2(p.caption, partnersOf(l)) : v1(p);
+    if (mode === "shadow") diff(shadow, { contentId: p.id, url: p.permalink, title }, found, v2(p.caption, partnersOf(l)));
+    for (const f of found) rows.push({ platform: "instagram", ...f, contentId: p.id, contentTitle: title, contentUrl: p.permalink, publishedAt: p.timestamp, views: p.likes, thumbnail: "" });
   }
+  // Labelled posts older than the ones read (or that Instagram no longer lists): Meta's record is enough on its own.
+  // Not after a quick scan: it reads fewer posts, so posts an earlier full scan stored would come back a second time.
+  if (mode === "v2" && !opts.quick) for (const [code, l] of labels) if (!matched.has(code)) for (const f of v2("", partnersOf(l))) rows.push({ platform: "instagram", ...f, contentId: `label:${code}`, contentTitle: "Post with Instagram's paid-partnership label", contentUrl: l.url, publishedAt: l.at, views: 0, thumbnail: "" });
   rows.sort((a, b) => b.confidenceScore - a.confidenceScore);
   // @mentions that aren't the creator or a detected sponsor: the free "who do they collab with" signal
-  const brandKeys = new Set(rows.map((r) => r.brand.toLowerCase().replace(/[^a-z0-9]/g, "")));
+  const brandKeys = new Set(rows.map((r) => nameKey(r.brand)));
   const counts = new Map<string, number>();
   for (const p of posts) for (const m of String(p.caption || "").matchAll(/(^|[^\w@])@([a-z0-9_.]{2,30})/gi)) {
     const h = m[2].toLowerCase().replace(/\.$/, "");
@@ -180,8 +241,19 @@ export async function scanInstagram(token: IgToken, username: string, maxPosts =
     platform: "instagram",
     creator: profileToCreator(profile),
     itemsChecked: posts.length, rows, quotaUnits: Math.ceil(posts.length / 50) || 1, mentions, performance: igPerf,
+    coverage: {
+      platform: "instagram", detector: mode === "v2" ? "v2" : "v1", read: posts.length, total: profile.mediaCount || null, ...dates(posts.map((p) => p.timestamp)),
+      stopped: reachedEnd ? (reachedAll(posts.length, profile.mediaCount) ? "end" : "unknown") : opts.quick ? "quick" : "post_limit", window_days: null,
+      sources: mode === "v2" && opts.labels ? ["text", "instagram_label"] : ["text"], at: new Date().toISOString(),
+    },
+    readIds: [...posts.map((p) => p.id), ...[...matched].map((code) => `label:${code}`)],       // a post once known only by its label is now read in full
+    items: posts.map((p) => ({ contentId: p.id, url: p.permalink, publishedAt: p.timestamp, text: p.caption, kind: p.mediaType, metric: p.likes })),
+    ...(mode === "shadow" ? { shadow } : {}), ...(limited ? { limited: { message: limited.message, appWide: limited.appWide } } : {}),
   };
 }
+
+/** The relationship of any row, including ones stored before the field existed. */
+export const relationshipFor = (r: Pick<PartnershipRow, "relationship" | "signalType" | "evidence" | "confidenceScore">): Relationship => r.relationship ?? relationshipOf(r.signalType, r.evidence, r.confidenceScore);
 
 function profileToCreator(p: IgProfile) {
   return { externalId: p.id || p.username, handle: p.username, displayName: p.name || p.username,
@@ -250,7 +322,7 @@ export function dropBoilerplate(rows: PartnershipRow[], itemsChecked: number, sh
     const k = r.brand.toLowerCase();
     if (!perBrand.has(k)) perBrand.set(k, new Set());
     perBrand.get(k)!.add(r.contentId);
-    if (/sponsor|partner|brought to you|presented by|paid|#ad\b|thank/i.test(r.evidence)) explicit.add(k);
+    if (/sponsor|partner|brought to you|presented by|paid|#ad\b|thank/i.test(r.evidence) || r.relationship === "confirmed_paid" || r.relationship === "disclosed_partnership") explicit.add(k);
   }
   const boiler = new Set<string>();
   for (const [k, ids] of perBrand) {
