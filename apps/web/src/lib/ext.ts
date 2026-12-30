@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { supabaseAdmin } from "@/lib/supabase";
 import { isIgProfileHandle, type DealType } from "@creatorlens/engine";
 import { aggregateDeals, type ExtBrand } from "@/lib/ext-agg";
+import { hasReviewMarks, forgetReviewMarks } from "@/lib/review-marks";
 export type { ExtBrand } from "@/lib/ext-agg";
 
 // Shared helpers for the Sponsorprint Chrome extension (YouTube and Instagram): creator lookup
@@ -56,12 +57,15 @@ export async function findCreator(platform: "youtube" | "instagram", ref: string
 export async function brandRows(creators: { id: string; handle: string }[], includeMentions = false): Promise<Map<string, ExtBrand[]>> {
   const ids = creators.map((c) => c.id);
   const rows: any[] = [];
+  let marks = await hasReviewMarks(supabaseAdmin());   // so a deal the print shows with "(?)" shows it here too
   for (let i = 0; i < ids.length; i += 50) {
     for (let from = 0; from < 20000; from += 1000) {
-      const { data } = await supabaseAdmin().from("partnerships")
-        .select("creator_id,brand_id,confidence_label,confidence_score,signal_type,evidence,content_url,content_title,published_at,brands!inner(name,category,website,is_junk,is_self_brand,is_mass_sponsor)")
+      const read = () => supabaseAdmin().from("partnerships")
+        .select(`creator_id,brand_id,confidence_label,confidence_score,signal_type,evidence,content_url,content_title,published_at${marks ? ",needs_review" : ""},brands!inner(name,category,website,is_junk,is_self_brand,is_mass_sponsor)`)
         .in("creator_id", ids.slice(i, i + 50)).neq("status", "rejected").eq("brands.is_junk", false).eq("brands.is_self_brand", false)
         .order("id").range(from, from + 999);
+      let { data, error } = await read();
+      if (error && marks) { forgetReviewMarks(); marks = false; ({ data, error } = await read()); }
       rows.push(...(data || []));
       if (!data || data.length < 1000) break;
     }

@@ -1,0 +1,177 @@
+-- File second records under the company they belong to: 1,151 records of four kinds.
+--   a handle or a country: "Demcoproducts" under Demco, "Joindeleteme" under Delete Me, "Nissanusa" under Nissan
+--   a brand with the next words of the caption behind it: "Incogni Microsoft", "Rocket Money 01", "Gametime Download"
+--   the same, renamed after a website that belongs to somebody else: BetterHelp's deals were filed as "Better Mortgage"
+--   a misspelling: "Unqlo"
+-- NOT a migration: it changes data, so it is run by hand, after migrations 0079 and 0082, the new worker and script 01 are live
+-- (script 01 shows Bootdev, Chase, Esr and Factor again; a pair whose main record is hidden is skipped).
+--
+-- Every pair was read by two reviewers on 29 Dec 2026. Left out on purpose: names that could be another company (PepsiCo, Keen Games,
+-- AutoTrader.ca, Brilliant Earth, Valvoline Global), a product line that brands budget for apart (ASUS ROG, Uber Eats, Lenovo Legion) and
+-- names whose main record is an ordinary word with mixed evidence (Create, Sunday, Origin, Monday). A record that joined two sponsors goes
+-- under the first ("Manscaped & Even Realities" under Manscaped); about two dozen are of that kind.
+-- Where a post already names the company, the print listed the same deal twice; the second one is taken off.
+--
+-- The old reader makes new ones with every scan. Run this again whenever you like: it only moves what is new, and lists the names it caught
+-- by their beginning so you can look them over. Run it once more a few minutes after the first time too, because a scan that was under way
+-- files its finds under the second record one last time.
+-- Undo: 04-merge-second-records.undo.sql. One pair by hand: select merge_brands('demcoproducts', 'demco');
+begin;
+-- read one by one
+create temp table merge_pairs on commit drop as select * from (values
+  ('buyraycon','raycon'), ('eufyofficial','eufy'), ('asusjapan','asus'), ('dreametech','dreame'), ('petsmartcreators','petsmart'), ('djiglobal','dji'),
+  ('hasbrogames','hasbro'), ('diorbeauty','dior'), ('chasetravel','chase'), ('aveenokids','aveeno'), ('samsungmobileusa','samsung'), ('movatech','mova'),
+  ('canonusa','canon'), ('nordstrombeauty','nordstrom'), ('minwaxusa','minwax'), ('skecherscanada','skechers'), ('chevy','chevrolet'), ('buickusa','buick'),
+  ('lofreejapan','lofree'), ('razerthailand','razer'), ('hostingerglobal','hostinger'), ('samsungcanada','samsung'), ('goveelife','govee'), ('samsungmobile','samsung'),
+  ('lorealpro','loreal'), ('jackeryusa','jackery'), ('macysstyle','macys'), ('sekkiseibeauty','sekkisei'), ('mozaracingofficial','mozaracing'), ('sonosjapan','sonos'),
+  ('toyotausa','toyota'), ('gemilaiofficial','gemilai'), ('amazonkids','amazon'), ('timberlandpro','timberland'), ('msicanada','msi'), ('hellmannscanada','hellmanns'),
+  ('nyxcosmeticscanada','nyxcosmetics'), ('xtoolofficial','xtool'), ('sephoracanada','sephora'), ('huaweimobile','huawei'), ('heydudeeurope','heydude'), ('timhortonshome','timhortons'),
+  ('netflixgames','netflix'), ('xbloomcoffee','xbloom'), ('brevillecanada','breville'), ('lancomeofficial','lancome'), ('kfccanada','kfc'), ('songmontofficial','songmont'),
+  ('deepcoolofficial','deepcool'), ('michaelsstores','michaels'), ('demcoproducts','demco'), ('joindeleteme','deleteme'), ('kibushop','kibu'), ('dominosau','dominos'),
+  ('getkikoff','kikoff'), ('moomoocanada','moomoo'), ('drinktradecom','drinktrade'), ('tradecoffeeco','tradecoffee'), ('cadburyusa','cadbury'), ('keurigcom','keurig'),
+  ('xfinitycom','xfinity'), ('charleschocolatescom','charleschocolates'), ('getquip','quip'), ('rogerscom','rogers'), ('trycursor','cursor'), ('methodproducts','method'),
+  ('outininc','outin'), ('aulagear','aula'), ('aulathailand','aula'), ('usaacom','usaa'), ('trymintmobile','mintmobile'), ('naturalcyclescom','naturalcycles'),
+  ('phomemoofficial','phomemo'), ('everyotherdayde','everyotherday'), ('emmasleepjapan','emmasleep'), ('emmasleepau','emmasleep'), ('emmasleepuk','emmasleep'), ('theelderscrollsonline','elderscrollsonline'),
+  ('shopbeam','beam'), ('yellawoodcom','yellawood'), ('shoptemu','temu'), ('mycarly','carly'), ('brexhq','brex'), ('kzzistore','kzzi'),
+  ('chasecom','chase'), ('playstationca','playstation'), ('usenourish','nourish'), ('itcosmeticsca','itcosmetics'), ('persiluk','persil'), ('zooxcom','zoox'),
+  ('loveamika','amika'), ('rokidinc','rokid'), ('edifierusa','edifier'), ('olightstore','olight'), ('cricutcom','cricut'), ('keurigaltacom','keurigalta'),
+  ('momcozycom','momcozy'), ('maamgicofficial','maamgic'), ('converseeurope','converse'), ('oneodiojapan','oneodio'), ('aeropresscom','aeropress'), ('toranicom','torani'),
+  ('castleryus','castlery'), ('themuseumofillusions','museumofillusions'), ('autofullofficial','autofull'), ('fotileglobal','fotile'), ('jamiesoncanada','jamieson'), ('bathfittercom','bathfitter'),
+  ('nortoncom','norton'), ('duracellcom','duracell'), ('etihadcom','etihad'), ('ikeauk','ikea'), ('getcasely','casely'), ('joinissa','issa'),
+  ('thriventcom','thrivent'), ('innocnofficial','innocn'), ('mychinet','chinet'), ('xtilesapp','xtiles'), ('crockpotbrand','crockpot'), ('goodnotesapp','goodnotes'),
+  ('belkinjp','belkin'), ('gilletteuk','gillette'), ('aviosofficial','avios'), ('autotradercom','autotrader'), ('sandiskcom','sandisk'), ('thumaco','thuma'),
+  ('signalrgbcom','signalrgb'), ('adobeuk','adobe'), ('doordashca','doordash'), ('getjobber','jobber'), ('armorallcom','armorall'), ('mybedstory','bedstory'),
+  ('kaidongfoodsca','kaidongfoods'), ('carlfriedrikcom','carlfriedrik'), ('acerintel','acer'), ('adanolalinks','adanola'), ('adobevideo','adobe'), ('ag101','ag1'),
+  ('ag102','ag1'), ('ag1vlogsvlog','ag1'), ('akasotech','akaso'), ('akkogear','akko'), ('aldoshoes','aldo'), ('allstatebegins','allstate'),
+  ('amazonalex','amazonalexa'), ('amazonfiretvfire','amazon'), ('amazongamestudios','amazongames'), ('amazontechexpertmario','amazon'), ('amdailaptops','amd'), ('americanexpressfollow','americanexpress'),
+  ('andurilindustries','anduril'), ('angihome','angi'), ('anker00','anker'), ('anker30daytrialbefore','anker'), ('ankerallopinionsexpressed','anker'), ('ankerbecome','anker'),
+  ('ankerchapter','anker'), ('ankerday','anker'), ('ankerdesksetupdesk','anker'), ('ankereufy','anker'), ('ankerexperiencefastcharging','anker'), ('ankerinnovations','anker'),
+  ('ankerjapan','anker'), ('ankertechtravelbag','anker'), ('antigravityallopinionsexpressed','antigravity'), ('appledevice','apple'), ('applepreproductiondevicerunning','apple'), ('appletested','apple'),
+  ('aqaralinksmaybe','aqara'), ('armlearnhowarm','arm'), ('armracolostrum','armra'), ('artlistio','artlist'), ('aseteksimsportsfollow','asetek'), ('assassinscreedshadowspreorder','assassinscreedshadows'),
+  ('asusallopinionsexpressed','asus'), ('asusamdgamingpc','asus'), ('asusaustralia','asus'), ('asusbestlaptopaffordable','asus'), ('asusgaminglaptopasus','asus'), ('asuslaptopbestlaptop','asus'),
+  ('asuslaptopmacbookmacbook','asus'), ('asuslearnmore','asus'), ('asuslinuxubuntumacbook','asus'), ('asusmacbooklinuxlinux','asus'), ('asusmacbookmacbookpro','asus'), ('asusmicrosoft','asus'),
+  ('asussteamsteamdeck','asus'), ('asuswhile','asus'), ('asusxqualcommifa','asus'), ('asusxqualcommipad','asus'), ('atkgear','atk'), ('audicarcarsaudi','audi'),
+  ('aulacn','aula'), ('aulakeyboard','aula'), ('aulastar','aula'), ('aulathailandshortsreels','aula'), ('auraframe','auraframes'), ('auravalvefacedlawsuits','aura'),
+  ('awekeysamazon','awekeys'), ('awekeysamazonstorefront','awekeys'), ('azoproducts','azo'), ('bagsmartsurfsharkall','bagsmart'), ('bangolufsencanada','bangolufsen'), ('bedstorypartner','bedstory'),
+  ('bedstorysleep','bedstory'), ('beistravel','beis'), ('benefitcosmetics','benefit'), ('benksenjoy15','benks'), ('benqmacbooksetupmacbook','benq'), ('bethesdasoftworksjoinmillions','bethesda'),
+  ('bethesdaviakeymailerfeaturing','bethesda'), ('bfgoodrich','bfgoodrichtires'), ('biltrewards','bilt'), ('bissel','bissell'), ('blizzardadventure','blizzard'), ('blizzardanz','blizzard'),
+  ('blizzardworldofwarcraft','blizzard'), ('bluechewsave10','bluechew'), ('blueland01','blueland'), ('bluelandbluelandproducts','blueland'), ('bmocom','bmo'), ('bmwnorthamerica','bmw'),
+  ('bookofthemonthcom','bookofthemonth'), ('bootsuk','boots'), ('boschwiperblades','bosch'), ('bosebosesoundbarbose','bose'), ('boxlearnhowbox','box'), ('bravocadillacvehiclespecificatio','bravocadillac'),
+  ('brexpaymentsllc','brex'), ('brightonfordco','brightonford'), ('brilliant00','brilliant'), ('brilliantdeltaforcesmonetizatio','brilliant'), ('brilliantgamesmatter','brilliant'), ('brillianthowdoes','brilliant'),
+  ('brilliantpathofexile','brilliant'), ('brilliantregularskins','brilliant'), ('brilliantrespawnonceshiningjew','brilliant'), ('brilliantwbgamesclosed','brilliant'), ('bringnoxaffiliatelinksmay','bringnox'), ('butchrbox02','butcherbox'),
+  ('canadiantiremotomaster','canadiantire'), ('canoneurope','canon'), ('capcomfeaturing','capcom'), ('casetifyiphoneiphoneunboxing','casetify'), ('cashapp01','cashapp'), ('cashapp02','cashapp'),
+  ('cashapp50','cashapp'), ('cashappsbankpartner','cashapp'), ('cashappsend','cashapp'), ('castrolgtx','castrol'), ('cerakeyamazon','cerakey'), ('cerakeycerakeynada65pandathockies','cerakey'),
+  ('chapteradvisory','chapter'), ('chapterfridays','chapter'), ('chapteroriginalvideosource','chapter'), ('charmastbecome','charmast'), ('chaseprivateclient','chase'), ('chefiqfranksloup','chefiq'),
+  ('chefiqfridays','chefiq'), ('chefmanoriginalvideosource','chefman'), ('cherryxtrfyamazon','cherryxtrfy'), ('chevroletitselfchevrolet','chevrolet'), ('chevroletsafefun','chevrolet'), ('chevrolettrucks','chevrolet'),
+  ('chevrolettrucksbest','chevrolet'), ('chilkeyamazon','chilkey'), ('chilkeyamazonstorefront','chilkey'), ('chillhop','chillhopmusic'), ('chimesbankpartners','chime'), ('chosfoxamazon','chosfox'),
+  ('chosfoxxmasroamazon','chosfox'), ('chosfoxxmasrochosfox','chosfox'), ('chubbies01','chubbies'), ('chubbies02','chubbies'), ('chubbies48','chubbies'), ('chubbies57','chubbies'),
+  ('chubbiesshorts','chubbies'), ('cineplexallopinionsexpressed','cineplex'), ('cleveturasociallinks','clevetura'), ('clicksphone','clicks'), ('clickstechnologypreproductionsa','clicks'), ('clinque','clinique'),
+  ('colamyhome','colamy'), ('colgateanz','colgate'), ('colorwowhair','colorwow'), ('continentaltire','continental'), ('continentaltires','continental'), ('continentaltyresau','continental'),
+  ('converseanz','converse'), ('corsairtestedtheirweapon','corsair'), ('coupertbecome','coupert'), ('cowboycolostrumoriginalvideo','cowboycolostrum'), ('cozyearth00','cozyearth'), ('craftsyread','craftsy'),
+  ('creativewacomediasponsor','creativewaco'), ('cricutin','cricut'), ('crusoecloud','crusoe'), ('crusoecloudallopinions','crusoe'), ('curologychargeablemixer','curology'), ('cursorgalaxyzfold','cursor'),
+  ('cursoriphoneios27','cursor'), ('cursorsamsunggalaxyz','cursor'), ('cybopalmacbookmacbookpro','cybopal'), ('czepekucritters','czepeku'), ('czepekusubscribe','czepeku'), ('czurfancypro','czur'),
+  ('dailydev10','dailydev'), ('dailydev6','dailydev'), ('dailydev8','dailydev'), ('dalbapiedmont','dalba'), ('dareuamazon','dareu'), ('dayblinds','3dayblinds'),
+  ('dellalienwarethrough','dell'), ('dellsavingsreflect','dell'), ('delltechnologies','dell'), ('deltahubio','deltahub'), ('desktoptribeamazon','desktoptribe'), ('deslocbecome','desloc'),
+  ('disaronnofivecitiesone','disaronno'), ('displatelisten','displate'), ('djiusa','dji'), ('doll10beauty','doll10'), ('dosedaily','dose'), ('dovedeepclean','dove'),
+  ('dovemen','dovemencare'), ('dragonfiretools','dragonfiretoolstorage'), ('drbrandtskincare','drbrandt'), ('dreamebecome','dreame'), ('dreamedesksetupworkspace','dreame'), ('dreamenordics','dreame'),
+  ('dreamestore','dreame'), ('dreogaminggamergaming','dreo'), ('dreogamingracingbuilding','dreo'), ('drunkdeeramazon','drunkdeer'), ('dskeyboardamazon','dskeyboard'), ('dswfromloafers','dsw'),
+  ('dysonhomerenovationsbe','dyson'), ('ecoflowbecome','ecoflow'), ('ecovacsbecome','ecovacs'), ('edifieronline','edifier'), ('eightsleepready','eightsleep'), ('elecomusa','elecom'),
+  ('electrolitvideosponsor','electrolit'), ('elemisusing','elemis'), ('elfcosmetics','elf'), ('elgatos','elgato'), ('elimkeysamazon','elimkeys'), ('emeetopinionsremainfully','emeet'),
+  ('emeetpixy4k','emeet'), ('emeetth','emeet'), ('enbrightenme','enbrighten'), ('engwebikeseu','engwe'), ('esrallopinionsexpressed','esr'), ('esrtech','esr'),
+  ('eufybecome','eufy'), ('eufyeufyc28vs','eufy'), ('eufyhomehousehouse','eufy'), ('eurekahomehometour','eureka'), ('f45','f45training'), ('fabletics01','fabletics'),
+  ('fabletics46','fabletics'), ('factor00','factor'), ('factor01','factor'), ('factor57','factor'), ('factorpartner','factor'), ('fancyfeastheyfancy','fancyfeast'),
+  ('fantechamazonstorefront','fantechamazon'), ('fantechthailandfantechfantech','fantechthailand'), ('fanttikallopinionsexpressed','fanttik'), ('fedexwelcome','fedex'), ('fifinedesign','fifine'), ('fifinemicrophones','fifine'),
+  ('fireshinegamesexplore','fireshinegames'), ('fiverrfiverrprovidedcredits','fiverr'), ('foratravel','fora'), ('fordf150','ford'), ('fordfreestar','ford'), ('fordvehiclegiveaway','ford'),
+  ('forneyind','forneyindustries'), ('fosiaudioshop','fosiaudio'), ('fractaldesignscape','fractaldesign'), ('funcomdune','funcom'), ('funcomsoar','funcom'), ('gabbwireless','gabb'),
+  ('gamakayamazon','gamakay'), ('gametimedownload','gametime'), ('geminiallopinionsexpressed','gemini'), ('getviktor','viktor'), ('goldcofridays','goldco'), ('goldcojoin','goldco'),
+  ('goldcooriginalvideosource','goldco'), ('goodles00','goodles'), ('goodles01','goodles'), ('goodles41','goodles'), ('goodles49','goodles'), ('goodnotesipadipadmini','goodnotes'),
+  ('googleaistudio','google'), ('googlecloudgooglecloud','googlecloud'), ('googlecloudjoin','googlecloud'), ('googledeepdiveslike','google'), ('googlepreproductiondevicerunnin','google'), ('googlepreproductionhardwarerunn','google'),
+  ('googleusing','google'), ('goveeproviding','govee'), ('grande','grandecosmetics'), ('greenchef00','greenchef'), ('grovevlogsvlog','grove'), ('gtechniqdetailingproducts','gtechniq'),
+  ('gyeonusa','gyeon'), ('halaravlogsvlog','halara'), ('hankook','hankooktire'), ('hatchhatchsentus','hatch'), ('hatchsleep','hatch'), ('hbadae3','hbada'),
+  ('hellmannsmayonnaise','hellmanns'), ('herschelsupply','herschel'), ('hersvlogsvlog','hers'), ('hhkbamazon','hhkb'), ('hiltonjapan','hilton'), ('hims01','hims'),
+  ('holleyteam','holley'), ('homeaglowvlogsvlog','homeaglow'), ('hondaconfirmed','honda'), ('honorpreproductionsamplerunning','honor'), ('hototools','hoto'), ('hubspotmedia','hubspot'),
+  ('huelamazontopselling','huel'), ('huelathletespecialtrack','huel'), ('huelconcordwontreturn','huel'), ('huelsoar','huel'), ('hulala','hulalahome'), ('hypershelltech','hypershell'),
+  ('hyundainews','hyundai'), ('icleveramazon','iclever'), ('iflytekau','iflytek'), ('ikkotested','ikko'), ('iliabeauty','ilia'), ('iniushop','iniu'),
+  ('innisbrookgolfresort','innisbrook'), ('instaxus','instax'), ('intuint','intuit'), ('invideoio','invideo'), ('inworldai','inworld'), ('iqbar01','iqbar'),
+  ('jetbrains3','jetbrains'), ('jetbrainshownetflixuses','jetbrains'), ('juusbeauty','juus'), ('kailh','kailhswitch'), ('kajabeauty','kaja'), ('katespadenewyork','katespade'),
+  ('katespadeny','katespade'), ('kbdcraftamazonstorefront','kbdcraftamazon'), ('kbdfansallopinions','kbdfans'), ('keebforceamazon','keebforce'), ('keychronamazon','keychron'), ('keykrushamazonstorefront','keykrushamazon'),
+  ('keysfanlooking','keysfan'), ('keysmeamazon','keysme'), ('keytokamazon','keytok'), ('khadaslearnmoreabout','khadas'), ('kiamedia','kia'), ('kiauk','kia'),
+  ('kibuamazon','kibu'), ('kibuamazonstorefront','kibu'), ('kickriotgamesjust','kick'), ('kingstonfurybeastrgb','kingston'), ('kingstontechnology','kingston'), ('kittlsewingsewingtutorial','kittl'),
+  ('klarnaiphones','klarna'), ('klotzlube','klotz'), ('kopekjapanamazon','kopek'), ('korelaxpengrips','korelax'), ('kulfibeauty','kulfi'), ('kzziamazon','kzzi'),
+  ('labatt50','labatt'), ('labattblue','labatt'), ('labattblueesso','labatt'), ('labattblueford','labatt'), ('labattcoke','labatt'), ('labattpetrocanada','labatt'),
+  ('lancomemakeup','lancome'), ('larqiphonevsiphone','larq'), ('lasfitliners','lasfit'), ('lawlessbeauty','lawless'), ('lectricebikes','lectric'), ('lenovoallopinions','lenovo'),
+  ('lenovolenovothinkpadthinkpads','lenovo'), ('leopoldamazonstorefront','leopoldamazon'), ('levisanz','levis'), ('lexarsteamdeckoled','lexar'), ('lggamingportal','lg'), ('lglgprovided','lg'),
+  ('libernovohowever','libernovo'), ('livingminisfromhit','livingminis'), ('loccitaine','loccitane'), ('lofreejapanrelatedvideos','lofree'), ('logicoolamazon','logicool'), ('loloirugs','loloi'),
+  ('lorealaparis','lorealparis'), ('lorissaskitchen','lorissas'), ('lovableallopinions','lovable'), ('lovartai','lovart'), ('loweshomeimprovement','lowes'), ('lucidschedule','lucid'),
+  ('lumarysmart','lumary'), ('luminkeyamazon','luminkey'), ('lvlupexpo2025','lvlupexpo'), ('lvlupexpo2026','lvlupexpo'), ('macpawcleanmymac','macpaw'), ('madrinascoffee','madrinas'),
+  ('magnificai','magnific'), ('magtamestaycable','magtame'), ('mambacandy','mamba'), ('manusai','manus'), ('maonobecome','maono'), ('maonomaonoaudiomaono','maono'),
+  ('maonomaonoprovided','maono'), ('maonomicrophones','maono'), ('maonomicrophonesexperienceprofess','maono'), ('maonomicrophonesstreaming','maono'), ('marshallgroup','marshall'), ('marshallgroupab','marshall'),
+  ('masa','masachips'), ('masafridays','masachips'), ('matchmastersdownloadmatch','matchmasters'), ('mazdausa','mazda'), ('mchoseamazon','mchose'), ('mchoseamazonstorefront','mchose'),
+  ('mcobeautymcobeautyus','mcobeauty'), ('meccabeauty','mecca'), ('mechkeysamazon','mechkeys'), ('mechkeysamazonstorefront','mechkeys'), ('meletrixamazon','meletrix'), ('merachfit','merach'),
+  ('merakitech','meraki'), ('merckcanada','merck'), ('metaexperience','meta'), ('metamuse','meta'), ('michaelsfromd','michaels'), ('microchipdirect','microchip'),
+  ('microsoftdragoncopilotdragon','microsoft'), ('mideaflexifyfrenchdoor','midea'), ('mideaflexifypro','midea'), ('mideaflexifyprofrench','midea'), ('midihealthpersonalized','midihealth'), ('milanicosmetics','milani'),
+  ('minguabeefjerkygame','minguabeefjerky'), ('minisousa','miniso'), ('moeetechamazon','moeetech'), ('moftallopinionsexpressed','moft'), ('moftiphoneiphone16','moft'), ('moftlglg','moft'),
+  ('moftlinksabove','moft'), ('molsoncanadianbubba','molsoncanadian'), ('molsoncanadiancoldshots','molsoncanadian'), ('molsoncanadiancooper','molsoncanadian'), ('molsoncanadianscore','molsoncanadian'), ('molsoncandian','molsoncanadian'),
+  ('molsonexportincludingbumpers','molsonexport'), ('motorolafilmed','motorola'), ('motorolapreproductionsamplerunn','motorola'), ('movabecome','mova'), ('msigaminggamingpc','msi'), ('msilearnmore','msi'),
+  ('msipcsetuppc','msi'), ('msius','msi'), ('myhumehealth','humehealth'), ('nanitnanitsentme','nanit'), ('napoleongrill','napoleon'), ('napoleongrills','napoleon'),
+  ('narwalallopinionsexpressed','narwal'), ('narwalbecome','narwal'), ('narwalfollowme','narwal'), ('nexxushaircare','nexxus'), ('nexxuss','nexxus'), ('nflshop','nfl'),
+  ('nissanglobal','nissan'), ('nissanusa','nissan'), ('nocfreeamazon','nocfree'), ('nocopyrightsoundsfreedownload','nocopyrightsounds'), ('nolahsleep','nolah'), ('nomaticallopinionsexpressed','nomatic'),
+  ('nordlayerwhile','nordlayer'), ('nordstromcome','nordstrom'), ('nordstromcreators','nordstrom'), ('noribecome','nori'), ('nunababy','nuna'), ('nutrafol00','nutrafol'),
+  ('nvidiaallopinions','nvidia'), ('nvidiadontknowwhy','nvidia'), ('nvidiageforce','nvidia'), ('nvidiahistoricalscenes','nvidia'), ('nvidianvidianvidiaai','nvidia'), ('nvidiaomen','nvidia'),
+  ('nvidiapalantirxnvidia','nvidia'), ('nvidiasources','nvidia'), ('nyx','nyxcosmetics'), ('obsbotallopinions','obsbot'), ('odoosteamsweaponizing','odoo'), ('okayjerseywwwokayjerseycom8','okayjersey'),
+  ('olightallopinionsexpressed','olight'), ('onesizebeauty','onesize'), ('openartai','openart'), ('operaandroidsamsungsamsung','opera'), ('operalinuxlinuxlaptop','opera'), ('operaneoncodeprogramming','operaneon'),
+  ('operasamsungs25ultra','opera'), ('oppoapplesamsungoppo','oppo'), ('oppooppoandroidandroid','oppo'), ('oppophonebudgetphone','oppo'), ('oppotechweek','oppo'), ('oppotested','oppo'),
+  ('oricotechs','orico'), ('originpcbecome','originpc'), ('orturlaser','ortur'), ('oukitelpower','oukitel'), ('ourcora','cora'), ('ourpartnersepomaker','epomaker'),
+  ('oursponsorrecraft','recraft'), ('oxsaudio','oxs'), ('ozlosleep','ozlo'), ('pacificabeauty','pacifica'), ('paireyewear','pair'), ('paireyewearvlogsvlog','pair'),
+  ('papablicfathercraftearnsfrom','papablic'), ('paperculttears','papercult'), ('peacocktv','peacock'), ('peanutpatchboiledpeanuts','peanutpatch'), ('pecroneurope','pecron'), ('perelelhealth','perelel'),
+  ('perelelvlogsvlog','perelel'), ('perplexityai','perplexity'), ('perplexityandroidsamsungsamsung','perplexity'), ('pgytechallopinionsexpressed','pgytech'), ('pitaka','ipitaka'), ('plaudjp','plaud'),
+  ('plaudofficialwebsite','plaud'), ('plaudsnewnotepins','plaud'), ('playstationad','playstation'), ('plextonethplextoneplextone','plextoneth'), ('plextonethplextonerx3','plextoneth'), ('polestartechevcars','polestar'),
+  ('pongbotsports','pongbot'), ('porscheporscheporsche911','porsche'), ('purcellskincare','purcell'), ('qalcomm','qualcomm'), ('quince01','quince'), ('quince02','quince'),
+  ('quince47','quince'), ('quinceupgrade','quince'), ('quincevlogsvlog','quince'), ('quipfree','quip'), ('ravensburgerfind','ravensburger'), ('ravensburgerpreorderhorrified','ravensburger'),
+  ('razeramazon','razer'), ('razerlearnmore','razer'), ('razerpartiallyfunded','razer'), ('razerrazerviperv3','razer'), ('razersponsored','razer'), ('razertheirrazer','razer'),
+  ('redkenproanz','redken'), ('relayvlogsvlog','relay'), ('ridge02','ridge'), ('ridge29','ridge'), ('ridgeafter','ridge'), ('ringconnthroughjan31','ringconn'),
+  ('rkroyalkludge','royalkludge'), ('rkroyalkludger65','royalkludge'), ('rmsbeauty','rms'), ('roborockbecome','roborock'), ('rocskincare','roc'), ('rogusa','rog'),
+  ('rokidallopinionsexpressed','rokid'), ('rosetechnics','roseselsa'), ('roveallopinions','rove'), ('royalkludgeamazon','royalkludge'), ('runwayml','runway'), ('ryzemushroomcoffee','ryze'),
+  ('sacheubeauty','sacheu'), ('safydirect','safy'), ('saily00','saily'), ('saily01','saily'), ('sailyfromnordvpn','saily'), ('samsungdisplays','samsungdisplay'),
+  ('samsungmrmobiledoesnot','samsung'), ('samsungpreproductionhardwarerun','samsung'), ('samsungpreproductionsamplerunni','samsung'), ('sandiskstorage','sandisk'), ('saramonicusa','saramonic'), ('scorpteccomputers','scorptec'),
+  ('scotiabankhyundai','scotiabank'), ('seatgeekaddme','seatgeek'), ('shapr3dapp','shapr3d'), ('shapr3dofficial','shapr3d'), ('shargeallopinionsexpressed','sharge'), ('shopsunseekertech','sunseeker'),
+  ('sihoooffice','sihoo'), ('simgotaudio','simgot'), ('skillshare00','skillshare'), ('skintificofficial','skintific'), ('skylightcalendar','skylight'), ('skylightframe','skylight'),
+  ('smalls00','smalls'), ('smalls01','smalls'), ('smalls02','smalls'), ('smalls46','smalls'), ('smalls52','smalls'), ('smalls55','smalls'),
+  ('smartwingshome','smartwings'), ('snapdragonthinkpads','snapdragon'), ('sonyelectronics','sony'), ('sonylearnstepbyextraneous','sony'), ('sonymarketinginc','sony'), ('sonysonyheadphonesearbuds','sony'),
+  ('soundpeatsvietnam','soundpeats'), ('speakontyping','speakon'), ('splitgate2','splitgate'), ('spotify00','spotify'), ('square01','square'), ('stalcraftx','stalcraft'),
+  ('submagicco','submagic'), ('sungbooneditor','sungboon'), ('sunjoyshop','sunjoy'), ('superhumanmail','superhuman'), ('switchbotallopinions','switchbot'), ('swtchbot','switchbot'),
+  ('sylvoxtv','sylvox'), ('symphonyjust','symphony'), ('synologylearnmoreabout','synology'), ('tablotv','tablo'), ('takashicompanypalmslavebooth','takashicompanypalmslave'), ('targetchef','target'),
+  ('targetnobetterway','target'), ('targettargetslatestcollaboratio','target'), ('tataharperskincare','tataharper'), ('tclhomesecurity','tcl'), ('teamgroupinc','teamgroup'), ('temuvlogsvlog','temu'),
+  ('tenniswarehouseeurope','tenniswarehouse'), ('thanksdbrand','dbrand'), ('thefarmersdogvlogs','thefarmersdog'), ('theouai','ouai'), ('thermaltakeusa','thermaltake'), ('thorumwhether','thorum'),
+  ('thqn','thqnordic'), ('timberlandclassicstyle','timberland'), ('timekettlew4','timekettle'), ('titleistnotjust','titleist'), ('tornbannerstudiosno','tornbannerstudios'), ('tower28beauty','tower28'),
+  ('toyotaeurope','toyota'), ('tozostore','tozo'), ('tplinkchapters','tplink'), ('tplinkhousehousetour','tplink'), ('tradecoffee01','tradecoffee'), ('tribitbecome','tribit'),
+  ('truheight','truheightvitamins'), ('tryhacktron','hacktron'), ('ttcttcmagneticswitch','ttc'), ('tuiuk','tui'), ('twingate1','twingate'), ('uniqmagx','uniqmag'),
+  ('unqlo','uniqlo'), ('upsidefridays','upside'), ('upsidevlogsvlog','upside'), ('usewiped','wiped'), ('valerionallopinionsexpressed','valerion'), ('valerionalltesting','valerion'),
+  ('varmiloamazon','varmilo'), ('velotricbike','velotric'), ('vessidangoall','vessi'), ('vipurcdkeys','vipurcdkey'), ('viturebecome','viture'), ('vktrygear','vktry'),
+  ('vortexkeyboardamazon','vortexkeyboard'), ('warbyparkervlogsvlog','warbyparker'), ('wayfairvlogsvlog','wayfair'), ('welaxhome','welax'), ('wella','wellaprofessionals'), ('whatgeekamazonstorefront','whatgeek'),
+  ('whitefox','whitefoxboutique'), ('wildgrain01','wildgrain'), ('wliners','3wliners'), ('wybotpool','wybot'), ('xboxanz','xbox'), ('xgimibecome','xgimi'),
+  ('xsollasdk3','xsolla'), ('yesouleurope','yesoul'), ('yourparade','parade'), ('zapierremotejobshow','zapier'), ('zugucase','zugu')
+) as p(second, main);
+-- Names no other company begins with. Whatever stands behind one of them is not part of the name, so tomorrow's "Incogni ..." is caught too.
+create temp table merge_new on commit drop as select b.key as second, s.main, b.name from public.brands b join (values
+  ('attackshark','attackshark'), ('auraframes','auraframes'), ('babbel','babbel'), ('bambulab','bambulab'), ('bandainamco','bandainamco'), ('betterhelp','betterhelp'), ('bootdev','bootdev'), ('butcherbox','butcherbox'),
+  ('cyberghostvpn','cyberghostvpn'), ('dbrand','dbrand'), ('deleteme','deleteme'), ('dollarshaveclub','dollarshaveclub'), ('draftkings','draftkings'), ('drinkwillies','drinkwillies'), ('ebaylive','ebaylive'), ('ekster','ekster'),
+  ('elderbrain','elderbrain'), ('epomaker','epomaker'), ('evenrealities','evenrealities'), ('expressvpn','expressvpn'), ('fanduel','fanduel'), ('flexispot','flexispot'), ('gateron','gateron'), ('genspark','genspark'),
+  ('gigabyte','gigabyte'), ('goldbelly','goldbelly'), ('grams28','grams28'), ('gravastar','gravastar'), ('helixsleep','helixsleep'), ('hellofresh','hellofresh'), ('hensonshaving','hensonshaving'), ('hisense','hisense'),
+  ('hitpointpress','hitpointpress'), ('hollyland','hollyland'), ('hungryroot','hungryroot'), ('hyperx','hyperx'), ('incogni','incogni'), ('insta360','insta360'), ('iqunix','iqunix'), ('kiiboom','kiiboom'),
+  ('liquidiv','liquidiv'), ('manscaped','manscaped'), ('mantasleep','mantasleep'), ('mechlands','mechlands'), ('melgeek','melgeek'), ('mintmobile','mintmobile'), ('monsgeek','monsgeek'), ('nordvpn','nordvpn'),
+  ('nuphy','nuphy'), ('omniwatch','omniwatch'), ('oneplus','oneplus'), ('prizepicks','prizepicks'), ('raycon','raycon'), ('rayneo','rayneo'), ('redragon','redragon'), ('rocketmoney','rocketmoney'),
+  ('rocketmortgage','rocketmortgage'), ('soundcore','soundcore'), ('squarespace','squarespace'), ('surfshark','surfshark'), ('tcgplayer','tcgplayer'), ('tinybuild','tinybuild'), ('torras','torras'), ('tovala','tovala'),
+  ('toxicwaste','toxicwaste'), ('ugreen','ugreen'), ('ukhealthcare','ukhealthcare'), ('uncommongoods','uncommongoods'), ('uperfect','uperfect'), ('velocifire','velocifire'), ('vultr','vultr'), ('weikav','weikav'),
+  ('womier','womier'), ('yunzii','yunzii'), ('zbiotics','zbiotics'), ('zocdoc','zocdoc'), ('bookingcom','booking'), ('masafrank','masachips'), ('upsidefrank','upside'), ('goldcofrank','goldco'),
+  ('bettermeellen','betterme'), ('whooptech','whoop')
+) as s(beginning, main) on left(b.key, length(s.beginning)) = s.beginning and b.key <> s.main
+where b.key !~ '^(incognito|vultron|fanduelsports|gigabytes|tinybuilds)' and not exists (select 1 from merge_pairs p where p.second = b.key) and not exists (select 1 from public.brand_merges x where x.second_key = b.key);
+insert into merge_pairs select second, main from merge_new union select x.second_key, x.main_key from public.brand_merges x where x.source = 'ops-04' and not exists (select 1 from merge_pairs p where p.second = x.second_key);
+create temp table merge_report on commit drop as
+select p.second, p.main, merge_brands(p.second, p.main, 'ops-04') as r from merge_pairs p join public.brands b on b.key = p.second;
+-- to expect the first time: about 1,151 records and nothing skipped
+select count(*) filter (where r ? 'moved') as records, sum((r->>'moved')::int) as moved, sum((r->>'same_post')::int) as same_deal_again, jsonb_agg(r) filter (where r ? 'skipped') as skipped,
+       (select string_agg(name || ' > ' || main, ', ' order by main, name) from merge_new) as caught_by_their_beginning from merge_report;
+commit;
+select public.refresh_brand_wall();

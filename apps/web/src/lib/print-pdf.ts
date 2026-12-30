@@ -2,6 +2,8 @@ import { PDFDocument, rgb, PDFName, PDFString, pushGraphicsState, popGraphicsSta
 import fontkit from "@pdf-lib/fontkit";
 import { readHook, decodeEntities, type HookRead } from "@/lib/hook-read";
 import { FONTS } from "@/lib/print-fonts";
+import { coverageLine, isComplete, type Coverage } from "@creatorlens/engine";
+import { readFrom, readPhrase, reaches } from "@/lib/coverage-text";
 
 // The print as a document a manager sends to the creator it is about, to show
 // "we looked at your partnerships properly". Everything is written to them (you / your).
@@ -64,13 +66,19 @@ export function laneRead(lane: any[], creatorId: string, mine: Set<string>, myCa
 
 type Opt = { f?: PDFFont; size?: number; color?: RGB; track?: number; align?: "left" | "right" | "center" };
 
-export async function renderPrint({ c, platform, wall, months, by, lane, full }: { c: any; platform: string; wall: any[]; recent?: any[]; months: any[]; by?: { name?: string | null; org?: string | null; signoff?: string | null }; lane?: (LaneRead & { counts?: boolean }) | null; full?: boolean }): Promise<Uint8Array> {
+/** What the print read. The document is written to the creator, who knows their own history: never claim more than was read. */
+export type PrintRead = { coverage: Coverage | null; unnamed: number };
+
+export async function renderPrint({ c, platform, wall, months, by, lane, full, read }: { read?: PrintRead; c: any; platform: string; wall: any[]; recent?: any[]; months: any[]; by?: { name?: string | null; org?: string | null; signoff?: string | null }; lane?: (LaneRead & { counts?: boolean }) | null; full?: boolean }): Promise<Uint8Array> {
   const rows = (wall || []).filter((w) => w.best_label !== "Low" && !/\(\?\)/.test(String(w.brand || ""))); // guessed brand names never go to the creator
   const repeats = rows.filter((w) => w.repeat_partner);
   const name = sane(c.display_name || `@${c.handle}`) || `@${monoSafe(c.handle)}`;
   const platformLabel = platform === "youtube" ? "YouTube" : "Instagram";
   const perf = (c as any).performance as any;
   const totalDeals = rows.reduce((s, r) => s + Number(r.deals || 0), 0);
+  const guessed = (wall || []).filter((w) => w.best_label !== "Low" && /\(\?\)/.test(String(w.brand || ""))).reduce((n, w) => n + (Number(w.deals) || 1), 0);      // paid posts whose brand is a guess: not named here, but not nothing
+  const cov = read?.coverage ?? null, unnamed = (read?.unnamed || 0) + guessed, whole = isComplete(cov) && !unnamed, since = readFrom(cov);
+  const noneFound = whole ? (cov?.stopped === "window" ? `We didn't find a disclosed partnership in ${readPhrase(cov)}.` : "We didn't find a disclosed partnership in your public posts yet.") : "We haven't found a brand partnership in the posts we read.";
   const laneColor = catColor(c.category);
 
   // ── document scaffolding ──────────────────────────────────────────────
@@ -216,9 +224,9 @@ export async function renderPrint({ c, platform, wall, months, by, lane, full }:
 
   if (!rows.length) {
     y -= 40;
-    for (const ln of wrap("We didn't find a disclosed partnership in your public posts yet.", display, 28, W - 2 * M, 3)) { text(ln, M, y, { f: display, size: 28, color: WHITE }); y -= 34; }
+    for (const ln of wrap(noneFound, display, 28, W - 2 * M, 3)) { text(ln, M, y, { f: display, size: 28, color: WHITE }); y -= 34; }
     y -= 6;
-    for (const ln of wrap("That is a clean slate, not a problem. The first brand deal is the one we'd help you land.", font, 12, 420, 3)) { text(ln, M, y, { size: 12, color: ON_INK }); y -= 17; }
+    for (const ln of wrap(whole ? "That is a clean slate, not a problem. The first brand deal is the one we'd help you land." : `${coverageLine(cov).text}${unnamed ? ` ${unnamed} say${unnamed === 1 ? "s it is" : " they are"} paid without naming the brand.` : ""} If you've worked with brands we missed, tell us and we'll start from there.`, font, 12, 420, 4)) { text(ln, M, y, { size: 12, color: ON_INK }); y -= 17; }
   } else {
     // hero: one number, then the facts that qualify it
     const baseY = y - 96;
@@ -233,7 +241,7 @@ export async function renderPrint({ c, platform, wall, months, by, lane, full }:
     const heroLines = wrap(rows.length === 1 ? "brand has partnered with you" : "brands have partnered with you", semi, 14.5, stW, 2);
     heroLines.forEach((ln, i) => text(ln, stX, baseY + 74 - i * 17.5, { f: semi, size: 14.5, color: WHITE }));
     const facts = [
-      totalDeals ? `across ${totalDeals} sponsored post${totalDeals === 1 ? "" : "s"}` : "",
+      totalDeals ? `across ${totalDeals} post${totalDeals === 1 ? "" : "s"} we read` : "",
       repeats.length ? `${repeats.length} came back for more` : "",
       rows[0]?.last_seen ? `Latest: ${sane(rows[0].brand)}, ${mon(rows[0].last_seen)}` : "",
     ].filter(Boolean);
@@ -242,8 +250,10 @@ export async function renderPrint({ c, platform, wall, months, by, lane, full }:
     // deals by quarter, last eight quarters
     if (dated.length) {
       const maxQ = Math.max(...quarters.map((q) => q.n), 1), bh = 60, by = baseY + 13, gap = 6, bw = (chartW - gap * 7) / 8;
-      label("Your brand deals by quarter", chartX, by + bh + 20, ON_INK_DIM);
+      const unread = (q: { key: string }) => !!since && q.key < qOf(since);
+      label(quarters.some(unread) ? "Deals by quarter · shaded: not read" : "Your brand deals by quarter", chartX, by + bh + 20, ON_INK_DIM);
       quarters.forEach((q, i) => {
+        if (unread(q)) page.drawRectangle({ x: chartX + i * (bw + gap), y: by, width: bw, height: bh, color: INK_RULE, opacity: 0.7 });
         const x = chartX + i * (bw + gap), h = q.n ? Math.max(3, (q.n / maxQ) * bh) : 1.2;
         page.drawRectangle({ x, y: by, width: bw, height: h, color: q.n ? (q.current ? ACCENT : hex("#E6E9EF")) : INK_RULE });
         if (q.n) text(String(q.n), x + bw / 2, by + h + 4, { f: semi, size: 8, color: q.current ? BLUE_ON_INK : WHITE, align: "center" });
@@ -373,7 +383,7 @@ export async function renderPrint({ c, platform, wall, months, by, lane, full }:
   // ── the read: a headline and three short notes ────────────────────────
   if (full) {
     label("What we noticed", M, y, ACCENT, { size: 7.5, track: 1.4 }); y -= 25;
-    const lead = !rows.length ? "We didn't find a disclosed partnership in your public posts yet."
+    const lead = !rows.length ? noneFound
       : (repeats.length ? `${repeats.length} of your ${rows.length} brand partners came back for more.` : rows.length === 1 ? "One brand has partnered with you so far." : `${rows.length} brands have partnered with you, each of them once so far.`)
         + (topCat && totalDeals && rows.length > 1 ? ` ${topCat[0]} is your strongest lane, with ${topCat[1]} of ${totalDeals} deals.` : "");
     for (const ln of wrap(lead, display, 18.5, W - 2 * M, 2)) { text(ln, M, y, { f: display, size: 18.5, color: INK }); y -= 23; }
@@ -386,7 +396,10 @@ export async function renderPrint({ c, platform, wall, months, by, lane, full }:
     } else if (rows.length) notes.push(["Who keeps coming back", "Nobody twice yet. Every brand here already said yes once, which makes a second deal the easiest one to win."]);
     if (dated.length) {
       const busiest = [...quarters].reverse().sort((a, b) => b.n - a.n)[0];
-      notes.push(["Your momentum", `${last12} deal${last12 === 1 ? "" : "s"} in the last 12 months${last12 > prev12 ? `, up from ${prev12} the year before` : last12 === prev12 ? ", level with the year before" : `, and ${prev12} the year before`}.${busiest?.n ? ` Your busiest quarter was ${busiest.q} 20${busiest.yr}, with ${busiest.n}.` : ""}`]);
+      // Two years can only be compared when both were read. A scan that stopped at its post limit often covers one.
+      const both = reaches(cov, 24), one = reaches(cov, 12);
+      const count = one || !since ? `${last12} deal${last12 === 1 ? "" : "s"} in the last 12 months` : `${last12} deal${last12 === 1 ? "" : "s"} since ${mon(`${since}-01`)}, as far back as we read`;
+      notes.push(["Your momentum", `${count}${!both ? "" : last12 > prev12 ? `, up from ${prev12} the year before` : last12 === prev12 ? ", level with the year before" : `, and ${prev12} the year before`}.${busiest?.n ? ` Your busiest quarter was ${busiest.q} 20${busiest.yr}, with ${busiest.n}.` : ""}`]);
     }
     if (perf?.top?.length) {
       const minCount = Math.max(3, Math.round(Number(perf.items || 0) * 0.05));
@@ -418,7 +431,7 @@ export async function renderPrint({ c, platform, wall, months, by, lane, full }:
     let fit = Math.floor((y - FOOT - overhead) / rh);
     if (fit < Math.min(6, mapAll.length)) { newPage(); fit = Math.floor((y - FOOT - overhead) / rh); }
     const mapRows = mapAll.slice(0, Math.min(16, fit));
-    section("Your last 24 months", `each dot is a month you posted a partnership${mapRows.length < mapAll.length ? ` · your latest ${mapRows.length} of ${mapAll.length} brands` : ""}`, mapRows.length * rh + 30);
+    section("Your last 24 months", `each dot is a month you posted a partnership${mapRows.length < mapAll.length ? ` · your latest ${mapRows.length} of ${mapAll.length} brands` : ""}${since && since > cols[0] ? ` · posts read back to ${mon(`${since}-01`)}` : ""}`, mapRows.length * rh + 30);
     const labelW = 112, gx0 = M + labelW, gx1 = W - M, cw = (gx1 - gx0) / 24, top = y + 2, bottom = top - 12 - mapRows.length * rh;
     cols.forEach((kk, i) => {
       const mnum = Number(kk.slice(5)), x = gx0 + i * cw;
@@ -557,7 +570,7 @@ export async function renderPrint({ c, platform, wall, months, by, lane, full }:
   pages.forEach((pg, i) => {
     page = pg; const dark = inkPages.has(pg);
     rule(M, W - M, 46, dark ? INK_RULE : LINE);
-    text("Based on the partnerships disclosed in your public posts (#ad, #partner, paid partnership), so your real list is likely longer.", M, 34, { size: 6.1, color: dark ? ON_INK_DIM : DIM });
+    text(clipTo(`Based on the partnerships disclosed in ${readPhrase(cov)} (#ad, #partner, paid partnership), so your real list is likely longer.`, font, 6.1, W - 2 * M), M, 34, { size: 6.1, color: dark ? ON_INK_DIM : DIM });
     if (ownBrand) label(ownBrand, M, 22, dark ? WHITE : INK, { size: 6.8, track: 1.6 });
     else link("sponsorprint.com", M, 22, "https://sponsorprint.com", { f: monoMed, size: 7, color: dark ? WHITE : INK });
     if (printedOn) text(printedOn, W / 2, 22, { f: mono, size: 6.5, color: dark ? ON_INK_DIM : DIM, align: "center" });

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { currentUser, supabaseAdmin } from "@/lib/supabase";
 import { track } from "@/lib/track";
+import { isGoodCopy } from "@/lib/scan-start";
 
 // POST { lines: string }  -> queues a print per handle. Accepts one handle per
 // line or comma-separated: "@handle", "handle", youtube.com/@handle,
@@ -30,8 +31,8 @@ export async function POST(req: NextRequest) {
   const results: { platform: string; handle: string; status: "cached" | "queued" | "no_credits" | "error"; jobId?: string }[] = [];
   for (const it of items) {
     // already fresh in the index? no credit, just unlock
-    const fresh = await admin.from("creators").select("id,last_scanned_at").eq("platform", it.platform).ilike("handle", it.handle).maybeSingle();
-    const isFresh = fresh.data?.last_scanned_at && Date.now() - new Date(fresh.data.last_scanned_at).getTime() < 14 * 864e5;
+    const fresh = await admin.from("creators").select("id,platform,handle,external_id,last_scanned_at").eq("platform", it.platform).ilike("handle", it.handle).maybeSingle();
+    const isFresh = await isGoodCopy(fresh.data);
     await admin.from("creator_access").upsert({ user_id: user.id, platform: it.platform, handle: it.handle.toLowerCase() }, { onConflict: "user_id,platform,handle", ignoreDuplicates: true });
     if (isFresh) { results.push({ ...it, status: "cached" }); continue; }
     const { data: existing } = await admin.from("scan_jobs").select("id").eq("platform", it.platform).ilike("handle", it.handle).in("status", ["queued", "running", "rate_limited"]).limit(1);

@@ -1,6 +1,6 @@
 import type { TourStep } from "@/components/Tour";
 export const HOME_TOUR: TourStep[] = [
-  { key: "search", title: "Print any creator", body: "Type a handle or a name. In about twenty seconds you get every brand that has paid them, the post that proves it, and who to email." },
+  { key: "search", title: "Print any creator", body: "Type a handle or a name. In about twenty seconds you get the brands in their public partnerships, the post that proves each one, and who to email." },
   { key: "brand", title: "Or start from a brand", body: "See who a brand books, how often, and when. Good for a brand you already know is spending." },
   { key: "journey", title: "Four steps to your first pitch", body: "Add your roster, meet the neighborhood, pitch a brand, then print anyone. This rail follows you until you're through." },
   { key: "drop", title: "Your morning drop", body: "Three prints in your lane, picked overnight from your roster. New every day, free to open." },

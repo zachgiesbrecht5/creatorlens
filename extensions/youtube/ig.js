@@ -105,6 +105,7 @@
     .tag{font:10px "JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;text-transform:uppercase;letter-spacing:.06em;padding:2px 6px;border-radius:4px;background:#f1f2f4;color:#5b6472}
     .tag.hi{background:#e7f7ef;color:#12854f}.tag.rep{background:#e9eeff;color:#2f5bff}.tag.warn{background:#fdf1dc;color:#9a5b00}
     .ev{font-size:11.5px;color:#2f5bff;text-decoration:none;margin-left:auto;white-space:nowrap}
+    .note{padding:10px 16px 0;color:#5b6472;font-size:11.5px;line-height:1.45}
     .empty{padding:26px 16px;text-align:center;color:#5b6472;font-size:13px;line-height:1.5}
     .foot{padding:9px 16px;border-top:1px solid #f1f2f4;font-size:11px;color:#5b6472}
     .chead{display:block;width:100%;text-align:left;background:#fff;border:0;border-bottom:1px dashed #cfd3d9;padding:11px 14px 9px;cursor:pointer}
@@ -278,7 +279,9 @@
     head.append(actions);
 
     const brands = data.brands || [];
-    if (!brands.length) { panel.append(el("div", "empty", "No deals found in this creator's recent captions. Instagram's own Paid partnership label is not something Sponsorprint can see.")); }
+    // The site says how much was read; an older server does not send it, so fall back to words that claim no more.
+    if (data.coverage?.text) panel.append(el("div", "note", data.coverage.text + (data.coverage.failed_at ? " The latest re-print failed." : "")));
+    if (!brands.length) { panel.append(el("div", "empty", (data.coverage?.empty || "No deals found in the captions that were read.") + " Instagram's own Paid partnership label is not something Sponsorprint can see.")); }
     else {
       const list = el("div", "list");
       for (const b of brands) {

@@ -3,6 +3,7 @@ import { profileFromKey } from "@/lib/api-key";
 import { supabaseAdmin } from "@/lib/supabase";
 import { trackerStatuses } from "@/lib/tracker";
 import { laneLaunches } from "@/lib/launches";
+import { allRows } from "@/lib/rows";
 
 // GET /api/v1/leads?creator=<handle or roster name>&limit=40&include_pitched=0
 // Brands paying creators in this creator's lane that have NOT paid this creator, ranked by how
@@ -22,9 +23,10 @@ export async function GET(req: NextRequest) {
   if (!me?.category) return NextResponse.json({ error: `Creator @${handle} isn't printed yet or has no lane; print them on sponsorprint.com first`, creator: handle }, { status: 404 });
   const { data: mineWall } = await admin.from("brand_wall_mv").select("brand_id").eq("creator_id", me.id);
   const mine = new Set((mineWall || []).map((w) => w.brand_id));
-  const { data: lane } = await admin.from("brand_wall_mv").select("brand_id,brand,category,website,creator_id,deals,last_seen,creators!partnerships_creator_id_fkey!inner(category,display_name,handle,followers)").eq("creators.category", me.category).eq("is_junk", false).eq("is_self_brand", false).eq("is_mass_sponsor", false).neq("best_label", "Low").limit(6000);
+  // The API stops at 1,000 rows whatever the limit says, and big lanes run well past that: they were ranked on a part of their brands.
+  const lane = await allRows((a, b) => admin.from("brand_wall_mv").select("brand_id,brand,category,website,creator_id,deals,last_seen,creators!partnerships_creator_id_fkey!inner(category,display_name,handle,followers)").eq("creators.category", me.category).eq("is_junk", false).eq("is_self_brand", false).eq("is_mass_sponsor", false).neq("best_label", "Low").order("creator_id").order("brand_id").range(a, b), 12_000);
   const agg = new Map<string, any>();
-  for (const w of (lane || []) as any[]) { if (mine.has(w.brand_id) || w.creator_id === me.id) continue; const e = agg.get(w.brand_id) || agg.set(w.brand_id, { brand_id: w.brand_id, brand: w.brand, category: w.category, website: w.website, deals: 0, last_seen: null, creators: new Map() }).get(w.brand_id); e.deals += Number(w.deals || 0); if (!e.last_seen || w.last_seen > e.last_seen) e.last_seen = w.last_seen; e.creators.set(w.creator_id, { name: w.creators.display_name || w.creators.handle, handle: w.creators.handle, followers: w.creators.followers }); }
+  for (const w of lane as any[]) { if (mine.has(w.brand_id) || w.creator_id === me.id) continue; const e = agg.get(w.brand_id) || agg.set(w.brand_id, { brand_id: w.brand_id, brand: w.brand, category: w.category, website: w.website, deals: 0, last_seen: null, creators: new Map() }).get(w.brand_id); e.deals += Number(w.deals || 0); if (!e.last_seen || w.last_seen > e.last_seen) e.last_seen = w.last_seen; e.creators.set(w.creator_id, { name: w.creators.display_name || w.creators.handle, handle: w.creators.handle, followers: w.creators.followers }); }
   let list = [...agg.values()].map((e) => ({ ...e, lane_creators: e.creators.size, proof: [...e.creators.values()].slice(0, 4), creators: undefined })).sort((a, b) => b.lane_creators - a.lane_creators || b.deals - a.deals).slice(0, 300);
   const ids = list.map((b) => b.brand_id);
   const [{ data: contacts }, tracker, launches] = await Promise.all([
@@ -34,7 +36,7 @@ export async function GET(req: NextRequest) {
   ]);
   const byBrand = new Map<string, any[]>(); for (const c of contacts || []) (byBrand.get(c.brand_id) || byBrand.set(c.brand_id, []).get(c.brand_id)!).push({ name: c.name, title: c.title, email: c.email, source: c.source });
   const launchBy = new Map(launches.map((l) => [l.brand_id, l]));
-  list = list.map((b) => { const t = tracker[b.brand_id]; const l = launchBy.get(b.brand_id); return { ...b, tracker: t ? { state: t.state, label: t.label, detail: t.detail || null } : null, contacts: byBrand.get(b.brand_id) || [], launch: l ? { kind: l.kind, product: l.product, posted_at: l.posted_at, window: l.status, window_start: l.window_start, window_end: l.window_end, said: l.spoken || l.on_video || null, url: l.url } : null }; });
+  list = list.map((b) => { const t = tracker[b.brand_id]; const l = launchBy.get(b.brand_id); return { ...b, tracker: t ? { state: t.state, label: t.label, detail: t.detail || null, replied: !!t.replied } : null, contacts: byBrand.get(b.brand_id) || [], launch: l ? { kind: l.kind, product: l.product, posted_at: l.posted_at, window: l.status, window_start: l.window_start, window_end: l.window_end, said: l.spoken || l.on_video || null, url: l.url } : null }; });
   if (!includePitched) list = list.filter((b) => !b.tracker || b.tracker.state === "clean" || b.tracker.state === "old");
   return NextResponse.json({ creator: { handle, name: r?.name || me.display_name, platform, lane: me.category, followers: me.followers }, count: list.length, leads: list.slice(0, limit).map((b) => ({ brand: b.brand, website: b.website, category: b.category, lane_creators: b.lane_creators, deals_in_lane: b.deals, last_seen: b.last_seen, proof: b.proof, contacts: b.contacts, tracker: b.tracker, launch: b.launch, brand_url: `https://sponsorprint.com/brands/${b.brand_id}` })) });
 }

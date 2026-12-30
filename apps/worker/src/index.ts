@@ -6,10 +6,14 @@
 
 import { createClient } from "@supabase/supabase-js";
 import {
-  scanYouTube, scanInstagram, addLearnedAliases, isLearnable, IgRateLimitError,
-  type ScanResult, type PartnershipRow,
+  scanYouTube, scanInstagram, addLearnedAliases, isLearnable, IgRateLimitError, brandedContentSearch, cleanLearned, lookupAlias, relationshipFor, EXTENDS, betterName, isGuess, isMassSponsor, withoutGuess,
+  type ScanResult, type PartnershipRow, type DetectContext, type LabelledPost, nameKey,
 } from "@creatorlens/engine";
+import { loadVocabulary } from "@creatorlens/engine/vocabulary";
 import { classifyCreator, classifyBrands, rollupVerticals, classifyBackfill } from "./classify";
+import { flags } from "./flags";
+import { allRows, brandHomes, dbFeatures, readThatFar, forgetFeatures, missingColumn, saveCoverage, saveItems, saveShadow, supersede, readDecisions, respectDecisions, NO_DECISIONS, isUnsure } from "./scanrecord";
+import { siteFits } from "./sites";
 
 const env = (k: string, d?: string) => {
   const v = process.env[k] ?? d;
@@ -23,6 +27,11 @@ const POLL_MS = 1500;
 const CONCURRENCY = Math.max(1, Number(process.env.WORKER_CONCURRENCY || 8));   // scans in flight at once
 const WORKER_ID = `${process.env.RAILWAY_REPLICA_ID || process.env.HOSTNAME || "worker"}-${Math.random().toString(36).slice(2, 6)}`;
 let inFlight = 0;
+const F = flags();
+// Both new detectors tell names from ordinary words with a dictionary. Without it they miss more than the old ones, so go back to those and say so.
+const words = loadVocabulary();                                                                       // also used to judge guessed websites
+const noDictionary = (F.ig !== "v1" || F.yt !== "v1") && words === 0;
+if (noDictionary) { F.ig = "v1"; F.yt = "v1"; }
 // Meta's limit is app-wide (code 4 blocks every token at once), so Instagram public scans are paced across the
 // whole worker instead of firing a nightly batch all at once. ~10-12 Graph calls per scan.
 const IG_SCANS_PER_HOUR = Math.max(1, Number(process.env.IG_SCANS_PER_HOUR || 15));
@@ -32,7 +41,7 @@ const wait = (msg: string, minutes: number) => Object.assign(new Error(msg), { w
 
 // Caption parsing sometimes drags in divider lines or a stray slash ("Eufy -----------", "\\ Anthropic").
 const cleanBrandName = (name: string) => name.replace(/\s+-{3,}.*$/, "").replace(/^[\\/|\s]+/, "").trim() || name;
-const brandKey = (name: string) => name.toLowerCase().replace(/^@/, "").replace(/[^a-z0-9]/g, "");
+const brandKey = nameKey;
 // Strip lone UTF-16 surrogates (an emoji cut in half by slice()) and null bytes; Postgres
 // rejects the whole batch as "invalid input syntax for type json" otherwise.
 // deep version for jsonb payloads (performance): every string inside gets the same treatment
@@ -108,16 +117,57 @@ async function ytBudgetSpend(units: number) {
 }
 
 // ── Learned aliases ────────────────────────────────────────────
-let aliasesLoadedAt = 0;
-async function ensureLearnedAliases() {
-  if (Date.now() - aliasesLoadedAt < 10 * 60 * 1000) return;
-  aliasesLoadedAt = Date.now();
-  const { data } = await sb.from("learned_aliases").select("key,name").eq("approved", true);
-  if (data?.length) addLearnedAliases(Object.fromEntries(data.map((r) => [r.key, r.name])));
+let aliasesLoadedAt = 0, aliasesReady = false, aliasesReading: Promise<boolean> | null = null;
+/** Resolves true when the learned names are in memory. Eight scans run at once and share them, so all of them wait for the same read:
+ *  a scan that starts without the names finds fewer brands than the one before it. */
+function ensureLearnedAliases(): Promise<boolean> {
+  if (aliasesReady && Date.now() - aliasesLoadedAt < 10 * 60 * 1000) return Promise.resolve(true);
+  return (aliasesReading ||= (async () => {
+    try {
+      // The table passed 1,000 names, the most one request returns, so the rest were silently never loaded.
+      const data = await allRows<{ key: string; name: string }>((a, b) => sb.from("learned_aliases").select("key,name").eq("approved", true).order("key").range(a, b) as any);
+      if (data.length) addLearnedAliases(cleanLearned(Object.fromEntries(data.map((r) => [r.key, r.name])), lookupAlias, EXTENDS));
+      aliasesLoadedAt = Date.now(); aliasesReady = true;
+    } catch (e: any) { log("learned names could not be read", e?.message); }                      // names from an earlier read stay in memory
+    aliasesReading = null;
+    return aliasesReady;
+  })());
+}
+
+// ── What the second Instagram detector knows besides the caption ──
+let igContext: DetectContext | null = null, igContextAt = 0, igContextReading: Promise<DetectContext | null> | null = null;
+/** Null when it could not be read and nothing older is in memory. */
+function ensureIgContext(): Promise<DetectContext | null> {
+  if (igContext && Date.now() - igContextAt < 30 * 60e3) return Promise.resolve(igContext);
+  return (igContextReading ||= (async () => {
+    try {
+      const [creators, brands] = await Promise.all([
+        allRows<{ handle: string }>((a, b) => sb.from("creators").select("handle").eq("platform", "instagram").order("id").range(a, b) as any),
+        allRows<{ name: string; ig_handle: string }>((a, b) => sb.from("brands").select("name,ig_handle").not("ig_handle", "is", null).eq("is_junk", false).order("id").range(a, b) as any),
+      ]);
+      const ours = new Set(creators.map((c) => String(c.handle).toLowerCase())), named = new Map(brands.map((b) => [brandKey(b.ig_handle), withoutGuess(b.name)]));
+      igContext = { isCreator: (h) => ours.has(h.toLowerCase()), brandByHandle: (h) => named.get(h) }; igContextAt = Date.now();
+    } catch (e: any) { log("brand handles could not be read", e?.message); }
+    igContextReading = null;
+    return igContext;
+  })());
+}
+let labelsRestUntil = 0;
+/** Instagram's own paid-partnership labels for a creator, or undefined when that source is off or did not answer. */
+async function readLabels(handle: string): Promise<LabelledPost[] | undefined> {
+  if (!F.labelToken || F.ig === "v1" || Date.now() < labelsRestUntil) return undefined;
+  try { return (await brandedContentSearch(F.labelToken, handle)).posts; }
+  catch (e: any) {
+    const error = String(e?.message || e).slice(0, 200), refused = e instanceof IgRateLimitError || /code=(?:10|190|200|2\d\d)\b/.test(error);
+    labelsRestUntil = Date.now() + (refused ? 60 : 5) * 60e3;                                    // a refused or busy login is asked again in an hour, not on every scan
+    await alertOnce(sb, "Instagram label source did not answer; prints are read from captions only until it does", { handle, error });
+    return undefined;
+  }
 }
 
 // ── Persist a scan ─────────────────────────────────────────────
-async function persist(job: any, result: ScanResult) {
+/** `whole`: the scan had everything it needed to be compared with the last one (learned names, brand handles, full length). */
+async function persist(job: any, result: ScanResult, whole: boolean) {
   const c = result.creator;
   const { data: creator, error: ce } = await sb.from("creators").upsert({
     platform: result.platform, external_id: c.externalId, handle: c.handle, display_name: cleanText(c.displayName),
@@ -127,15 +177,24 @@ async function persist(job: any, result: ScanResult) {
   await sb.from("creators").update({ scan_count: (creator.scan_count ?? 0) + 1, first_scanned_by: creator.first_scanned_by ?? job.user_id }).eq("id", creator.id);
 
   // brands
+  const homes = await brandHomes(sb, brandKey);
+  if (homes.size) for (const r of result.rows) { const to = homes.get(brandKey(r.brand)); if (to) { r.brand = isGuess(r.brand) ? `${to} (?)` : to; r.isMassSponsor = isMassSponsor(to.toLowerCase()); } }      // "Demcoproducts" is filed under Demco
   const names = new Map<string, PartnershipRow>();
-  for (const r of result.rows) if (!names.has(brandKey(r.brand))) names.set(brandKey(r.brand), r);
-  const brandIds = new Map<string, string>();
+  for (const r of result.rows) { const k = brandKey(r.brand), had = names.get(k); if (!had || (isGuess(had.brand) && !isGuess(r.brand))) names.set(k, r); }
+  const stored = new Map<string, { name: string; locked: boolean }>(), keys = [...names.keys()].filter(Boolean);
+  for (let i = 0; i < keys.length; i += 200) { const { data, error } = await sb.from("brands").select("key,name,name_locked").in("key", keys.slice(i, i + 200)); if (error) throw new Error("brand names could not be read: " + error.message); for (const b of data || []) stored.set(b.key, { name: b.name, locked: !!b.name_locked }); }
+  const brandIds = new Map<string, string>(); let unsaved = 0;
   for (const [key, r] of names) {
     if (!key) continue;
-    const { data: b } = await sb.from("brands").upsert({ key, name: cleanBrandName(r.brand), is_mass_sponsor: r.isMassSponsor }, { onConflict: "key", ignoreDuplicates: false }).select("id").single();
-    if (b) brandIds.set(key, b.id);
+    const { data: b } = await sb.from("brands").upsert({ key, name: stored.get(key)?.locked ? stored.get(key)!.name : betterName(stored.get(key)?.name, cleanBrandName(r.brand), lookupAlias(key)), is_mass_sponsor: r.isMassSponsor }, { onConflict: "key", ignoreDuplicates: false }).select("id").single();
+    if (b) brandIds.set(key, b.id); else unsaved++;
   }
 
+  const has = await dbFeatures(sb, true), detector = result.coverage?.detector || "v1";
+  // What a person has settled stays settled: the scanner does not write over that row, and does not bring the same post back as unsure.
+  const decided = has.relationship ? await readDecisions(sb, creator.id) : NO_DECISIONS;
+  const seen = new Set(result.rows.map((r) => `${brandIds.get(brandKey(r.brand))}|${r.contentId}`));      // before anything is dropped: a reading kept back is still a reading
+  result.rows = respectDecisions(result.rows, decided, (r) => brandIds.get(brandKey(r.brand)), result.platform === "youtube");
   // partnerships (upsert on creator+brand+content so rescans refresh rather than duplicate)
   const rows = result.rows.map((r) => ({
     creator_id: creator.id, brand_id: brandIds.get(brandKey(r.brand)), platform: r.platform,
@@ -143,6 +202,7 @@ async function persist(job: any, result: ScanResult) {
     published_at: r.publishedAt || null, views: r.views, thumbnail: r.thumbnail,
     confidence_score: r.confidenceScore, confidence_label: r.confidenceLabel,
     signal_type: r.signalType, evidence: cleanText(r.evidence), scanned_at: new Date().toISOString(),
+    ...(has.relationship ? { relationship: relationshipFor(r), needs_review: r.review ?? isUnsure(r.brand), sources: r.sources ?? null, detector } : {}),
   })).filter((r) => r.brand_id);
   // The same brand can be detected twice in one piece of content (e.g. title +
   // description). Postgres rejects duplicate keys within a single upsert, so
@@ -162,18 +222,31 @@ async function persist(job: any, result: ScanResult) {
       for (const k of known || []) if (!k.ig_handle && handles.get(k.id)) await sb.from("brands").update({ ig_handle: handles.get(k.id) }).eq("id", k.id);
     }
   } catch (e: any) { log("brand handle note failed", e?.message); }
-  const dedup = [...byKey.values()];
+  const dedup = [...byKey].filter(([k]) => !decided.confirmed.has(k)).map(([, r]) => r);
   for (let i = 0; i < dedup.length; i += 500) {
-    const { error } = await sb.from("partnerships").upsert(dedup.slice(i, i + 500), { onConflict: "creator_id,brand_id,content_id" });
+    const save = (rows: Record<string, unknown>[]) => sb.from("partnerships").upsert(rows, { onConflict: "creator_id,brand_id,content_id" });
+    let { error } = await save(dedup.slice(i, i + 500));
+    if (error && missingColumn(error.message)) {                                                  // migration 0079 was rolled back while this worker was running
+      forgetFeatures();
+      ({ error } = await save(dedup.slice(i, i + 500).map((r) => { const { relationship: _r, needs_review: _n, sources: _s, detector: _d, ...plain } = r as any; return plain; })));
+    }
     if (error) throw new Error("partnership upsert failed: " + error.message);
   }
+  // Rows for posts that were read again and no longer match: kept, but taken off the print.
+  if (F.supersede && whole && !unsaved) {
+    try { const s = await supersede(sb, creator.id, detector, result.readIds, seen, !!result.coverage?.sources?.includes("instagram_label")); if (s.held) await alert(sb, `kept ${s.held} rows a re-scan did not find again: too many at once for @${c.handle}`, { creator_id: creator.id, detector }); if (s.retired || s.restored) log(`@${c.handle}: ${s.retired} out-of-date rows retired, ${s.restored} restored`); }
+    catch (e: any) { log("supersede failed", e?.message); }
+  }
+  await saveCoverage(sb, job.id, creator.id, result.coverage).catch((e: any) => log("coverage failed", e?.message));
+  await saveShadow(sb, job.id, creator.id, result.platform, result.shadow, result.readIds).catch((e: any) => log("shadow failed", e?.message));
+  if (F.captions) await saveItems(sb, creator.id, result.platform, result.items, cleanText).catch((e: any) => log("captions failed", e?.message));
 
   // brand rollups + alias learning
-  for (const id of new Set(brandIds.values())) {
+  for (const id of new Set(brandIds.values())) try {
     // Counts mean disclosed deals: High, or Medium with a real signal (code, gifted, partner tag).
     // Low rows (a topic hashtag, a bare link to the brand's site) are kept for the print but never counted.
-    const { data: aggAll } = await sb.from("partnerships").select("creator_id,published_at,confidence_label,signal_type").eq("brand_id", id).neq("status", "rejected");
-    const agg = (aggAll || []).filter((a) => a.confidence_label === "High" || (a.confidence_label === "Medium" && a.signal_type && !/^affiliate$/i.test(String(a.signal_type).trim())));
+    const aggAll = await allRows<{ creator_id: string; published_at: string | null; confidence_label: string; signal_type: string | null }>((a, b) => sb.from("partnerships").select("creator_id,published_at,confidence_label,signal_type").eq("brand_id", id).neq("status", "rejected").order("id").range(a, b) as any);
+    const agg = aggAll.filter((a) => a.confidence_label === "High" || (a.confidence_label === "Medium" && a.signal_type && !/^affiliate$/i.test(String(a.signal_type).trim())));
     const deals = agg.length;
     const creators = new Set(agg.map((a) => a.creator_id)).size;
     const last = agg.map((a) => a.published_at).filter(Boolean).sort().pop();
@@ -181,7 +254,7 @@ async function persist(job: any, result: ScanResult) {
     const strong = agg.filter((a) => a.confidence_label === "High").length;
     const { data: b } = await sb.from("brands").select("name,key").eq("id", id).single();
     if (b && isLearnable(b.name, strong)) await sb.from("learned_aliases").upsert({ key: b.key, name: b.name, deal_count: strong }, { onConflict: "key" });
-  }
+  } catch (e: any) { log("brand totals not updated", id, e?.message); }                             // the deals are saved; a count can wait for the next scan
 
   // categories: creator vertical (every scan, so a changed bio re-files them),
   // brand categories for anything new, then the verticals rollup.
@@ -216,12 +289,12 @@ async function persist(job: any, result: ScanResult) {
 // ── Job loop ───────────────────────────────────────────────────
 async function runJob(job: any) {
   // (status/started_at/attempts are set by claim_scan_jobs)
-  await ensureLearnedAliases();
+  let whole = await ensureLearnedAliases();
   let result: ScanResult;
   if (job.platform === "youtube") {
     if ((await ytBudgetLeft()) < 200) throw Object.assign(new Error("House YouTube quota nearly exhausted for today"), { retry: 60 });
-    const quick = job.source === "neighborhood" || job.source === "discover" || job.source === "scout";
-    result = await scanYouTube(YT_API_KEY, job.handle, quick ? { lookbackDays: 365, maxVideos: 150 } : {});
+    const quick = job.source === "neighborhood" || job.source === "discover" || job.source === "scout"; if (quick) whole = false;
+    result = await scanYouTube(YT_API_KEY, job.handle, { ...(quick ? { lookbackDays: 365, maxVideos: 150 } : {}), detector: F.yt });
     await ytBudgetSpend(result.quotaUnits);
   } else if (job.platform === "instagram") {
     // background re-prints (watchlist, roster, discover...) respect the hourly pace; a person's own scan skips the queue
@@ -233,7 +306,11 @@ async function runJob(job: any) {
     const tok = await pickIgToken();
     if (!tok) throw wait("Waiting for an Instagram token to come off cooldown", jitter(await minutesUntilTokenFree(), 30));
     try {
-      result = await scanInstagram(tok, job.handle, job.source === "neighborhood" || job.source === "discover" ? 120 : undefined);
+      const quick = job.source === "neighborhood" || job.source === "discover";
+      const context = F.ig === "v1" ? undefined : await ensureIgContext(); if (quick || context === null) whole = false;
+      const deep = F.deepPosts && (!job.source || job.source === "roster") && !(await readThatFar(sb, job.handle, F.deepPosts, F.ig === "v2" ? "v2" : "v1").catch(() => true)) ? F.deepPosts : undefined;      // once for each creator, not at every re-print
+      result = await scanInstagram(tok, job.handle, quick ? 120 : deep, { detector: F.ig, quick, context: context || undefined, labels: quick ? undefined : await readLabels(job.handle) });
+      if (result.limited) { if (result.limited.appWide) await coolDownAllTokens(result.limited.message); else await coolDownToken(tok.id, result.limited.message); log(`@${job.handle}: Instagram's limit came up after ${result.itemsChecked} posts; keeping them`); }
     } catch (e: any) {
       if (e instanceof IgRateLimitError) {
         if (e.appWide) { await coolDownAllTokens(e.message); throw wait("Meta app limit reached; all Instagram scans paused for an hour", jitter(60, 45)); }
@@ -253,7 +330,7 @@ async function runJob(job: any) {
   } else {
     throw new Error("TikTok has no commercial API; log TikTok deals manually.");
   }
-  const creatorId = await persist(job, result);
+  const creatorId = await persist(job, result, whole);
   await sb.from("scan_jobs").update({
     status: "done", creator_id: creatorId, finished_at: new Date().toISOString(),
     items_checked: result.itemsChecked, rows_found: result.rows.length, quota_units: result.quotaUnits,
@@ -328,6 +405,8 @@ async function resolveBrandSite(brand: { id: string; key: string; name: string; 
     log("override applied", brand.name, "->", ov.display_name || ov.category || ov.website);
     return;
   }
+  // "(unknown - check post)" stands for posts whose brand nobody could read. It has no website, and must never take a name from one.
+  if (/^\(unknown/.test(brand.name)) { await sb.from("brands").update({ site_status: "dead", site_checked_at: new Date().toISOString() }).eq("id", brand.id); return; }
   if (JUNK_NAME_RE.test(brand.key) || JUNK_NAME_RE.test(brand.name)) {
     await sb.from("brands").update({ is_junk: true, site_status: "dead", site_checked_at: new Date().toISOString() }).eq("id", brand.id);
     return;
@@ -360,13 +439,18 @@ async function resolveBrandSite(brand: { id: string; key: string; name: string; 
   const first = brand.name.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(" ")[0];
   if (first && first.length >= 4 && first !== brand.key) candidates.push(`${first}.com`);
 
-  let info: SiteInfo | null = null;
+  // "<name>.com" is a guess. It used to be believed whenever anything answered: fellow.com is a domain seller,
+  // shark.com is a golfer, bear.com is a bank, and the classifier then ruled those sponsors "not a company".
+  const guesses = new Set([`${brand.key}.com`, first && first !== brand.key ? `${first}.com` : ""]);
+  let info: SiteInfo | null = null, doubtful = false;
   for (const host of [...new Set(candidates)].slice(0, 6)) {
-    info = await reachable(host);
-    if (info) break;
+    const found = await reachable(host);
+    if (!found) continue;
+    if (guesses.has(host) && host !== brand.domain && !brand.website_locked && !siteFits(brand.name, host, found)) { doubtful = true; continue; }
+    info = found; break;
   }
   const patch: Record<string, unknown> = {
-    website: info?.origin ?? null, site_status: info ? "ok" : "dead", site_checked_at: new Date().toISOString(),
+    website: info?.origin ?? null, site_status: info ? "ok" : doubtful ? "unknown" : "dead", site_checked_at: new Date().toISOString(),
     site_title: info?.title ?? null, site_description: info?.description ?? null,
     domain: brand.domain || (info ? new URL(info.origin).hostname.replace(/^www\./, "") : null),
   };
@@ -381,11 +465,24 @@ async function resolveBrandSite(brand: { id: string; key: string; name: string; 
 
 // Idle-time backfill: check a few unverified brands per tick.
 async function checkBrandSites(limit = 4) {
-  const { data } = await sb.from("brands").select("id,key,name,domain,website,website_locked,name_locked").is("site_checked_at", null).order("deal_count", { ascending: false }).limit(limit);
-  for (const b of data || []) {
-    try { await resolveBrandSite(b); } catch (e: any) { log("site check failed", b.name, e?.message); }
-  }
+  const cols = "id,key,name,domain,website,website_locked,name_locked";
+  const { data } = await sb.from("brands").select(cols).is("site_checked_at", null).order("deal_count", { ascending: false }).limit(limit);
+  for (const b of data || []) await checkSite(b);
   return (data || []).length;
+}
+async function checkSite(b: any) {
+  try { await resolveBrandSite(b); } catch (e: any) { log("site check failed", b.name, e?.message); await sb.from("brands").update({ site_checked_at: new Date().toISOString() }).eq("id", b.id); }
+}
+
+/** "No website" used to be for good. A sponsor whose site did not answer that day is looked up again after a month: one at a time and beside
+ *  the scans, because hundreds are due at once at first and a site that never answers must not keep a print waiting. */
+let retryingSite = false;
+async function retryDeadSite() {
+  if (retryingSite) return; retryingSite = true;
+  try {
+    const { data } = await sb.from("brands").select("id,key,name,domain,website,website_locked,name_locked").eq("site_status", "dead").eq("is_junk", false).gt("deal_count", 0).not("name", "like", "(%").lt("site_checked_at", new Date(Date.now() - 30 * 864e5).toISOString()).order("deal_count", { ascending: false }).limit(1);
+    if (data?.[0]) await checkSite(data[0]);
+  } catch (e: any) { log("site retry failed", e?.message); } finally { retryingSite = false; }
 }
 
 import { runResearch } from "./research";
@@ -405,7 +502,7 @@ import { syncOwnedInsights } from "./ownedinsights";
 import { refreshRoster } from "./rosterrefresh";
 import { houseIgToken } from "./neighborhood";
 import { announceSignups } from "./signups";
-import { heartbeat, alert, nightly } from "./observe";
+import { heartbeat, alert, nightly, alertOnce } from "./observe";
 import { runSalesNavEnrich } from "./salesnav";
 import { runTitleLabs } from "./titlelab";
 import { runTitleSearches } from "./titlesearch";
@@ -432,7 +529,7 @@ let titleLabBusy = false;
 let titleSearchBusy = false;
 let transcriptsBusy = false, lastTranscripts = 0;
 let lastBrandIntel = 0;
-let lastBeat = 0, lastSide = 0, lastSignups = 0, lastIdleWork = 0, idleTicks = 0;
+let lastBeat = 0, lastSide = 0, lastSignups = 0, lastIdleWork = 0, lastSiteRetry = 0, idleTicks = 0;
 let lastCrm = 0;
 const SIDE_MS = 4000;
 async function tick() {
@@ -483,6 +580,7 @@ async function tick() {
   if (pollErr) { log("claim failed:", pollErr.message, "(check SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY)"); return; }
   if (!jobs?.length) {
     idleTicks++;
+    if (now - lastSiteRetry > 10e3) { lastSiteRetry = now; void retryDeadSite(); }      // on its own clock: the backlog below never empties while the model has no credit
     // idle backlog: keep chewing while there is work, check again every 10 s once it's empty
     if (inFlight === 0 && now - lastIdleWork > 10e3) {
       const did = (await runResearch(sb)) || (await checkBrandSites()) || (await insightsBackfill(sb)) || (await classifyBackfill(sb));
@@ -492,6 +590,15 @@ async function tick() {
   }
   idleTicks = 0;
   for (const job of jobs) { inFlight++; runOne(job).finally(() => { inFlight--; }); }
+}
+
+/** The stored creator a job is about: by handle, or by the platform's own id (most YouTube jobs carry the channel id). */
+async function creatorFor(platform: string, handle: string): Promise<string | null> {
+  const h = String(handle || "").trim().replace(/^@/, ""); if (!h) return null;
+  const { data: a } = await sb.from("creators").select("id").eq("platform", platform).ilike("handle", h.replace(/[%_\\]/g, "\\$&")).limit(1);
+  if (a?.[0]) return a[0].id;
+  const { data: b } = await sb.from("creators").select("id").eq("platform", platform).eq("external_id", h).limit(1);
+  return b?.[0]?.id ?? null;
 }
 
 async function runOne(job: any) {
@@ -511,7 +618,9 @@ async function runOne(job: any) {
       await sb.from("scan_jobs").update({ status: "rate_limited", error: e.message, run_after: new Date(Date.now() + retryMin * 60000).toISOString() }).eq("id", job.id);
       log(`deferred ${job.handle}: ${e.message}`);
     } else {
-      await sb.from("scan_jobs").update({ status: "failed", error: String(e?.message || e).substring(0, 500), finished_at: new Date().toISOString() }).eq("id", job.id);
+      // Keep whose scan failed, so the print can say its latest re-read did not go through.
+      const whose = await creatorFor(job.platform, job.handle);
+      await sb.from("scan_jobs").update({ status: "failed", error: String(e?.message || e).substring(0, 500), finished_at: new Date().toISOString(), ...(whose ? { creator_id: whose } : {}) }).eq("id", job.id);
       // refund the credit on hard failure
       if (job.user_id) await sb.rpc("grant_credits", { p_user: job.user_id, p_kind: "scan", p_n: 1, p_reason: "refund:" + job.id });
       log(`failed ${job.handle}: ${e?.message}`);
@@ -522,6 +631,7 @@ async function runOne(job: any) {
 
 log("worker up; polling every", POLL_MS, "ms");
 (async function loop() {
+  if (noDictionary) await alert(sb, "The new detectors are switched on but their dictionary did not load, so the old ones are running", { package: "wordlist-english" }).catch(() => {});
   for (;;) {
     try { await tick(); } catch (e: any) { log("tick error", e); await alert(sb, "tick error", { error: String(e?.message || e).slice(0, 300) }).catch(() => {}); }
     // a print someone just requested is picked up within 1.5 s while the worker is busy, ~3 s when it's been idle

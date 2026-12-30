@@ -18,7 +18,7 @@ export function Workspace({ insider, spending, rebooked }: { insider: boolean; s
         </div>
         <div className="card min-w-0 p-5" data-tour="search">
           <div className="text-[15px] font-semibold tracking-tight">Print a creator</div>
-          <p className="mt-0.5 text-[13px] text-muted">Every brand that has paid them, the post that proves it, and who to email.</p>
+          <p className="mt-0.5 text-[13px] text-muted">The brands in their public partnerships, the post that proves each one, and who to email.</p>
           <div className="mt-3"><SearchBox signedIn cta="Print" /></div>
         </div>
       </div>

@@ -8,7 +8,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { recordSpend, optionalBudgetOpen, noteModelError, noteAnyModelError, cleanForModel } from "./spend";
-import { CATEGORIES, matchCategory, type Category } from "@creatorlens/engine";
+import { CATEGORIES, isNotABrand, isOwnName, matchCategory, nameKey, type Category } from "@creatorlens/engine";
+import { dbFeatures } from "./scanrecord";
 
 const MODEL = process.env.ANTHROPIC_CLASSIFY_MODEL || "claude-haiku-4-5";
 const client = process.env.ANTHROPIC_API_KEY && process.env.ANTHROPIC_API_KEY !== "PASTE_ME"
@@ -21,14 +22,16 @@ const norm = (s: string | null | undefined): Category => {
   return (CATEGORIES as readonly string[]).includes(t) ? (t as Category) : matchCategory(t);
 };
 
-async function ask(sb: SupabaseClient, system: string, user: string): Promise<any | null> {
+async function ask(sb: SupabaseClient, system: string, user: string): Promise<any | null | undefined> {
   if (!client) return null;
   try {
-    const msg = await client.messages.create({ model: MODEL, max_tokens: 1500, temperature: 0, system: cleanForModel(system), messages: [{ role: "user", content: cleanForModel(user) }] });
+    const msg = await client.messages.create({ model: MODEL, max_tokens: 3000, temperature: 0, system: cleanForModel(system), messages: [{ role: "user", content: cleanForModel(user) }] });
     recordSpend(sb, "classify", MODEL, (msg as any).usage).catch(() => {});
     const text = msg.content.map((c: any) => (c.type === "text" ? c.text : "")).join("");
     const m = text.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
-    return m ? JSON.parse(m[0]) : null;
+    // Undefined: it answered, but not usably. Null: it did not answer. Only the second is worth asking again.
+    if (!m) return undefined;
+    try { return JSON.parse(m[0]); } catch { log("model answer was not valid JSON (backing off 10 min)"); noteAnyModelError(); return undefined; }      // cut off, most likely: asking again at once gives the same answer
   } catch (e: any) {
     if (!noteModelError(e)) { noteAnyModelError(); log("model call failed:", String(e?.message || "").slice(0, 200), "(backing off 10 min)"); }
     return null;
@@ -55,26 +58,55 @@ export async function classifyCreator(sb: SupabaseClient, creatorId: string, for
   if (out && typeof out === "object") {
     category = norm(out.category);
     ownBrands = Array.isArray(out.own_brands) ? out.own_brands.map(String).filter(Boolean) : [];
+    await sb.from("creators").update({ category, classified_at: new Date().toISOString() }).eq("id", creatorId);
+  } else if (c.classified_at && c.category) {
+    // No answer (out of credit, over budget, outage). A keyword guess from the bio must not replace a lane the
+    // model or a person already set: that is how a skincare creator ended up in "Other" with a barista's leads.
+    category = c.category as Category;
+  } else {
+    // Never filed: use the guess for now, and leave it unfiled so the backfill asks again when the model is back.
+    await sb.from("creators").update({ category, classified_at: client && out === null ? null : new Date().toISOString() }).eq("id", creatorId);
   }
-  await sb.from("creators").update({ category, classified_at: new Date().toISOString() }).eq("id", creatorId);
 
-  // Self-brands: anything the bio says they own, plus any brand whose key is
-  // basically the creator's name or handle (MrBeast -> Feastables is caught by
-  // the model; "Andy Yen" -> "andyyen shop" is caught here).
-  const keys = new Set<string>();
-  const k = (s: string) => s.toLowerCase().replace(/^@/, "").replace(/[^a-z0-9]/g, "");
-  for (const b of ownBrands) keys.add(k(b));
-  const selfKeys = [k(c.handle), k(c.display_name || "")].filter((s) => s.length >= 5);
+  // Self-brands: anything the bio says they own, plus any brand that is simply the creator's name or handle
+  // (MrBeast -> Feastables is caught by the model; "Andy Yen" -> "andyyen shop" is caught here).
+  const keys = new Set(ownBrands.map(nameKey)), isTheirs = (name: string) => keys.has(nameKey(name)) || isOwnName(name, [c.handle, c.display_name]);
   const { data: theirBrands } = await sb.from("brand_wall_mv").select("brand_id,brand").eq("creator_id", creatorId);
-  const flag: string[] = [];
-  for (const b of theirBrands || []) {
-    const bk = k(b.brand);
-    if (keys.has(bk) || selfKeys.some((s) => bk === s || (bk.length >= 5 && (s.includes(bk) || bk.includes(s))))) flag.push(b.brand_id);
+  const own = (theirBrands || []).filter((b) => isTheirs(b.brand)).map((b) => b.brand_id as string);
+  const filed = await fileOwnBrands(sb, creatorId, own), back = out && typeof out === "object" ? await returnOwnBrands(sb, creatorId, isTheirs) : 0;
+  log(`@${c.handle}: ${category}${filed.alone + filed.shared + filed.shown + back ? `; own brands: ${filed.alone} marked, ${filed.shared} taken off this print only, ${filed.shown} shown again, ${back} put back on this print` : ""}`);
+}
+
+/**
+ * A brand is its owner's own, and a sponsor to everybody else it pays. The mark on the brand hides it on every print, so it is only for
+ * a brand nobody else has a deal with. When others do, the owner's posts come off the owner's print and the brand stays. A brand that was
+ * marked before it started paying other creators is shown again once the new reader finds an open deal with one of them.
+ */
+export async function fileOwnBrands(sb: SupabaseClient, creatorId: string, own: string[]): Promise<{ alone: number; shared: number; shown: number }> {
+  const alone: string[] = [], shared: string[] = [];
+  for (const id of own) {
+    const { count, error } = await sb.from("brand_wall_mv").select("brand_id", { count: "exact", head: true }).eq("brand_id", id).neq("creator_id", creatorId).neq("best_label", "Low");
+    if (error) continue;                                                                  // not known: leave the mark as it is
+    (count ? shared : alone).push(id);
   }
-  if (flag.length) {
-    await sb.from("brands").update({ is_self_brand: true }).in("id", flag);
-    log(`@${c.handle}: ${category}; self-brands flagged: ${flag.length}`);
-  } else log(`@${c.handle}: ${category}`);
+  if (alone.length) await sb.from("brands").update({ is_self_brand: true }).in("id", alone);
+  if (!(await dbFeatures(sb)).relationship) return { alone: alone.length, shared: 0, shown: 0 };
+  if (shared.length) await sb.from("partnerships").update({ status: "rejected", status_reason: "own-brand" }).eq("creator_id", creatorId).in("brand_id", shared).eq("status", "auto");
+  const { data: marked } = await sb.from("brand_wall_mv").select("brand_id").eq("creator_id", creatorId).eq("is_self_brand", true).eq("best_label", "High"), theirs = (marked || []).map((b) => b.brand_id as string).filter((id) => !own.includes(id));
+  const { data: paid } = theirs.length ? await sb.from("partnerships").select("brand_id").eq("creator_id", creatorId).in("brand_id", theirs).eq("status", "auto").eq("detector", "v2").eq("confidence_label", "High").limit(500) : { data: [] };      // the old reader matched parts of words, so its reading does not count here
+  const shown: string[] = [];                                                             // only when somebody besides this creator has a deal with it: the owner's own scan must not clear the mark when the model did not answer
+  for (const id of new Set((paid || []).map((r) => r.brand_id as string))) { const { count } = await sb.from("brand_wall_mv").select("brand_id", { count: "exact", head: true }).eq("brand_id", id).neq("creator_id", creatorId).neq("best_label", "Low"); if (count) shown.push(id); }
+  if (shown.length) await sb.from("brands").update({ is_self_brand: false }).in("id", shown);
+  return { alone: alone.length, shared: shared.length, shown: shown.length };
+}
+
+/** The model can take a sponsor for the creator's own brand once. When it answers again and no longer says so, the posts that were taken off this creator's print come back. */
+export async function returnOwnBrands(sb: SupabaseClient, creatorId: string, isTheirs: (name: string) => boolean): Promise<number> {
+  if (!(await dbFeatures(sb)).relationship) return 0;
+  const { data: off } = await sb.from("partnerships").select("brand_id").eq("creator_id", creatorId).eq("status", "rejected").eq("status_reason", "own-brand").limit(1000), ids = [...new Set((off || []).map((r) => r.brand_id as string))];
+  const { data: names } = ids.length ? await sb.from("brands").select("id,name").in("id", ids) : { data: [] }, back = (names || []).filter((b) => !isTheirs(b.name)).map((b) => b.id as string);
+  if (back.length) await sb.from("partnerships").update({ status: "auto", status_reason: null }).eq("creator_id", creatorId).in("brand_id", back).eq("status", "rejected").eq("status_reason", "own-brand");
+  return back.length;
 }
 
 // ── Brand category ─────────────────────────────────────────────
@@ -109,7 +141,7 @@ export async function classifyBrands(sb: SupabaseClient, ids?: string[], limit =
     const v = out && typeof out === "object" ? out[b.id] : null;
     const cat = typeof v === "string" ? v : String(v?.category || "");
     const conf = typeof v === "object" && v ? Number(v.confidence ?? 0) : cat ? 0.7 : 0;
-    if (cat === "JUNK" && conf >= 0.8) { await sb.from("brands").update({ is_junk: true, classified_at: now }).eq("id", b.id); continue; }
+    if (cat === "JUNK" && conf >= 0.8) { await sb.from("brands").update({ ...(await junkVerdict(sb, b, conf)), classified_at: now }).eq("id", b.id); continue; }
     if (out && cat && cat !== "JUNK" && conf >= MIN_CONFIDENCE) {
       await sb.from("brands").update({ category: norm(cat), category_confidence: conf, classified_at: now }).eq("id", b.id);
     } else if (out) {
@@ -117,11 +149,28 @@ export async function classifyBrands(sb: SupabaseClient, ids?: string[], limit =
       await sb.from("brands").update({ category: null, category_confidence: conf || null, classified_at: now }).eq("id", b.id);
     } else {
       const kw = matchCategory(b.name);
-      await sb.from("brands").update({ category: kw === "Other" ? null : kw, classified_at: null }).eq("id", b.id);
+      if (kw !== "Other") await sb.from("brands").update({ category: kw, classified_at: null }).eq("id", b.id).is("category", null);
     }
   }
   log(`brands classified: ${brands.length}${out ? "" : " (no model; keyword fallback, will retry)"}`);
   return brands.length;
+}
+
+/**
+ * What to do when the model says a name is not a company. It is a judgement from a name and sometimes the wrong
+ * website, and hiding is global, so it only hides on its own when nobody else backs the name up. Two or more
+ * creators with disclosed deals outrank it: the brand stays visible and goes to the review list.
+ */
+export function junkDecision(name: string, creatorsWithDeals: number): "hide" | "review" {
+  if (isNotABrand(name)) return "hide";
+  return creatorsWithDeals >= 2 ? "review" : "hide";
+}
+async function junkVerdict(sb: SupabaseClient, b: { id: string; name: string }, conf: number): Promise<Record<string, unknown>> {
+  const { data } = await sb.from("partnerships").select("creator_id").eq("brand_id", b.id).eq("confidence_label", "High").neq("status", "rejected").limit(400);
+  const creators = new Set((data || []).map((r) => r.creator_id)).size, decision = junkDecision(b.name, creators), has = await dbFeatures(sb);
+  log(`"${b.name}": model says not a company (${conf}); ${creators} creators have disclosed deals -> ${decision}`);
+  const note = `The model read "${b.name}" as not a company (${Math.round(conf * 100)}% sure). ${creators} creator${creators === 1 ? "" : "s"} disclosed a deal with it.`;
+  return decision === "hide" ? { is_junk: true, ...(has.brandReview ? { junk_reason: note } : {}) } : has.brandReview ? { review_reason: note } : {};
 }
 
 // ── Verticals a brand books ────────────────────────────────────

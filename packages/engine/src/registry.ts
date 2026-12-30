@@ -3,6 +3,7 @@
 // before each scan, exactly like ensureLearnedAliases_ did in Apps Script.
 
 import { STATIC_ALIASES } from "./aliases";
+import { isNotABrand } from "./brand-names";
 
 let ALIASES: Record<string, string> = { ...STATIC_ALIASES };
 
@@ -46,6 +47,6 @@ export function isLearnable(name: string, dealCount: number): boolean {
   if (/ \(\?\)$/.test(n)) return false;
   const isSingle = !n.includes(" ");
   if (dealCount < (isSingle ? 5 : 3)) return false;
-  if (NEVER_LEARN.test(n)) return false;
+  if (NEVER_LEARN.test(n) || isNotABrand(n)) return false;
   return n.toLowerCase().replace(/[^a-z0-9]/g, "").length >= 4;
 }

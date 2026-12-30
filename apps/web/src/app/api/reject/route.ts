@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { currentAccess, canSeeCreator, supabaseAdmin } from "@/lib/supabase";
+import { markRejected } from "@/lib/reject";
 
 // POST { brandId, creatorId, scope: "pair" | "brand" }
 // pair  = this brand is not a sponsor of THIS creator (agency link, own merch, collab credit)
@@ -19,10 +20,10 @@ export async function POST(req: NextRequest) {
     await admin.from("corrections").upsert({ user_id: profile.id, creator_id: creatorId, brand_id: brandId, scope: scope === "brand" ? "brand" : "pair", note: typeof note === "string" ? note.slice(0, 500) : null }, { onConflict: "user_id,creator_id,brand_id,scope", ignoreDuplicates: true });
     return NextResponse.json({ ok: true, scope: "pair", reviewed: true, note: "Thanks. Hidden for you, and sent for review so it's fixed for everyone." });
   }
-  await admin.from("partnerships").update({ status: "rejected" }).eq("brand_id", brandId).eq("creator_id", creatorId);
+  await markRejected(admin, { brand_id: brandId, creator_id: creatorId });
   if (scope === "brand") {
     await admin.from("brands").update({ is_junk: true }).eq("id", brandId);
-    await admin.from("partnerships").update({ status: "rejected" }).eq("brand_id", brandId);
+    await markRejected(admin, { brand_id: brandId });
   }
   // refresh rollups so the leaderboard drops it
   const { data: agg } = await admin.from("partnerships").select("creator_id").eq("brand_id", brandId).neq("status", "rejected");

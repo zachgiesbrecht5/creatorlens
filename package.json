@@ -6,7 +6,7 @@
     "apps/*"
   ],
   "scripts": {
-    "test": "npm run test -w packages/engine && npm run test:ext",
+    "test": "npm run test -w packages/engine && npm run test -w apps/worker && npm run test -w apps/web && npm run test:ext",
     "typecheck": "npm run typecheck -w packages/engine && npm run typecheck -w apps/worker && npm run typecheck -w apps/web",
     "dev:web": "npm run dev -w apps/web",
     "dev:worker": "npm run dev -w apps/worker",
