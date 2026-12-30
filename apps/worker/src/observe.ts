@@ -13,6 +13,7 @@ import { autoBrandScans } from "./brandscan";
 import { morningDrops } from "./drops";
 import { findSignals, matchSignals } from "./signals";
 import { writeCreatorUpdates } from "./updates";
+import { backupAll } from "./backup";
 
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), "[observe]", ...a);
 
@@ -28,13 +29,37 @@ export async function alert(sb: SupabaseClient, message: string, detail: Record<
   if (url) fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: `Sponsorprint worker: ${message}`, content: `Sponsorprint worker: ${message}` }) }).catch(() => {});
 }
 
+const said = new Map<string, number>();
+/** For trouble that repeats on every scan: one alert, then quiet for twelve hours. */
+export async function alertOnce(sb: SupabaseClient, message: string, detail: Record<string, unknown> = {}) {
+  if (Date.now() - (said.get(message) || 0) < 12 * 3600e3) { log(message, JSON.stringify(detail).slice(0, 200)); return; }
+  said.set(message, Date.now()); await alert(sb, message, detail);
+}
+
 const CORE = ["creators", "brands", "partnerships", "contacts", "roster_creators", "profiles", "outreach_log", "drafts"] as const;
+
+/** Writes the backup and what became of it. The result is a stored fact: "no alert" is not proof that a backup exists. */
+async function saveBackup(sb: SupabaseClient, day: string) {
+  const mark = (detail: Record<string, unknown>) => sb.from("heartbeats").upsert({ source: "backup", last_seen: new Date().toISOString(), detail: { day, ...detail } }, { onConflict: "source" }).then(() => {}, () => {});
+  const { data: before } = await sb.from("heartbeats").select("detail").eq("source", "backup").maybeSingle();
+  const tries = (before?.detail as any)?.day === day ? Number((before?.detail as any)?.tries || 0) + 1 : 1;
+  await mark({ state: "running", tries });
+  const { manifest, failed } = await backupAll(sb, day);
+  for (const t of failed) await alert(sb, `backup upload failed: ${t.table}`, { error: t.error, rows_saved: t.rows, rows_expected: t.expected });
+  await mark({ state: "done", tries, saved: manifest.filter((t) => !t.error).map((t) => t.table), failed: failed.map((t) => t.table), rows: manifest.reduce((n, t) => n + t.rows, 0) });
+  log("backup", manifest.map((t) => `${t.table} ${t.rows}/${t.expected ?? "?"} in ${t.parts.length}`).join(", "));
+}
+/** The worker restarted while tonight's backup was being written. Tried again once, not for ever: a backup that keeps killing the worker must not. */
+async function backupInterrupted(sb: SupabaseClient, day: string): Promise<boolean> {
+  const { data } = await sb.from("heartbeats").select("detail").eq("source", "backup").maybeSingle(); const d = data?.detail as any;
+  return d?.day === day && d?.state === "running" && Number(d?.tries || 0) < 2;
+}
 
 /** Once per UTC day: row counts into `snapshots`, JSON export into storage, alert if anything shrank >20%. */
 export async function nightly(sb: SupabaseClient) {
   const day = new Date().toISOString().slice(0, 10);
   const { data: done } = await sb.from("snapshots").select("day").eq("day", day).maybeSingle();
-  if (done) return false;
+  if (done) { if (await backupInterrupted(sb, day)) await saveBackup(sb, day); return false; }
   const counts: Record<string, number> = {};
   for (const t of CORE) { const { count } = await sb.from(t).select("*", { count: "exact", head: true }); counts[t] = count || 0; }
   const { data: prev } = await sb.from("snapshots").select("counts").order("day", { ascending: false }).limit(1).maybeSingle();
@@ -43,19 +68,7 @@ export async function nightly(sb: SupabaseClient) {
   if (drops.length) await alert(sb, "table shrank overnight", { drops });
   await sb.from("snapshots").insert({ day, counts });
   await sb.rpc("prune_pageviews").then(() => {}, () => {});
-  // export
-  for (const t of ["brands", "contacts", "partnerships", "creators", "roster_creators"]) {
-    const rows: unknown[] = [];
-    for (let from = 0; ; from += 1000) {
-      const { data, error } = await sb.from(t).select("*").range(from, from + 999);
-      if (error) { await alert(sb, `backup export failed: ${t}`, { error: error.message }); break; }
-      rows.push(...(data || []));
-      if (!data || data.length < 1000) break;
-    }
-    const body = JSON.stringify(rows);
-    const { error } = await sb.storage.from("backups").upload(`${day}/${t}.json`, new Blob([body], { type: "application/json" }), { upsert: true });
-    if (error) await alert(sb, `backup upload failed: ${t}`, { error: error.message });
-  }
+  await saveBackup(sb, day);
   log("nightly snapshot", JSON.stringify(counts));
   try { await keepRoster(sb); } catch (e: any) { await alert(sb, "roster re-print failed", { error: String(e?.message || e).slice(0, 300) }); }
   try { await keepWatch(sb); } catch (e: any) { await alert(sb, "watchlist keeper failed", { error: String(e?.message || e).slice(0, 300) }); }
