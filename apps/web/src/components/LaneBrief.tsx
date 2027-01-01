@@ -16,7 +16,7 @@ export function LaneBrief({ brief, first, laneSize, printHref = true }: { brief:
   return (
     <section className="space-y-4">
       {/* 1. try this week */}
-      <div className="card p-5" style={{ borderTop: "3px solid #2f5bff" }}>
+      <div className="card p-5">
         <div className="label mb-1">Try this week</div>
         <h2 className="h2">Openings your lane rewards that you haven't used</h2>
         <p className="mt-1 text-[13px] text-muted">Patterns that more than one creator in your lane gets rewarded for, grouped by the words they share, measured against each creator's own median. None of them appear in your last 250 posts. Thumbs up to keep one, thumbs down for the next.</p>
@@ -47,11 +47,11 @@ export function LaneBrief({ brief, first, laneSize, printHref = true }: { brief:
       {brief.own.length > 0 && (
         <div className="card p-5">
           <div className="label mb-1">Your best, for comparison</div>
-          <div className="mt-2 grid gap-3 md:grid-cols-3">
+          <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,185px),1fr))] gap-3">
             {brief.own.map((o) => (
               <a key={o.url} href={o.url} target="_blank" rel="noreferrer" className="flex gap-3 rounded-lg border border-line bg-surface p-3 hover:border-accent">
                 {o.thumb ? <img src={`data:image/jpeg;base64,${o.thumb}`} alt="" className="h-16 w-12 flex-none rounded object-cover" /> : <span className="inline-block h-16 w-12 flex-none rounded bg-surface2" />}
-                <div className="min-w-0"><div className="num text-[14px] font-bold">{fmtK(o.metric)} <span className="text-[10px] font-normal text-ok">{o.mult ? `${o.mult}x your median` : ""}</span></div><div className="line-clamp-2 text-[12.5px] leading-snug">"{cleanLine(o.line)}"</div><div className="num mt-0.5 text-[10px] text-muted">{o.src} · {d(o.published_at)}</div></div>
+                <div className="min-w-0"><div className="num text-[14px] font-bold">{fmtK(o.metric)} <span className="text-[10px] font-normal text-ok">{o.mult ? `${o.mult}x your median` : ""}</span></div><div className="line-clamp-2 text-[12.5px] leading-snug">"{cleanLine(o.line)}"</div><div className="num mt-0.5 text-[10px] text-muted">{o.src.charAt(0) + o.src.slice(1).toLowerCase()} · {d(o.published_at)}</div></div>
               </a>
             ))}
           </div>

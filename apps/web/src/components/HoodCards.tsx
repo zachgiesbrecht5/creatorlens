@@ -75,7 +75,7 @@ export function HoodCards({ hood, from }: { hood: Hood | null; from?: string }) 
     {hood && reviewable.length > 0 && (
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface2/60 px-4 py-2.5">
         <div className="text-[13px]"><b>Review the neighbors.</b> Watch their recent posts and say whether each one is in your creator's lane. Every answer sharpens the next round.</div>
-        <button onClick={() => setDeck(true)} className="btn-dark !py-1.5 !text-[12px]">review {reviewable.length} →</button>
+        <button onClick={() => setDeck(true)} className="btn-dark !py-1.5 !text-[12px]">Review {reviewable.length} →</button>
       </div>
     )}
     {deck && hood && <SwipeDeck hoodId={hood.id} candidates={reviewable} onVerdict={(h, v) => setVerdicts((x) => ({ ...x, [h]: v }))} onClose={() => setDeck(false)} />}
@@ -96,7 +96,7 @@ export function HoodCards({ hood, from }: { hood: Hood | null; from?: string }) 
                   <>
                     <div className="st-brands"><b className="st-count">{c.brands}</b> brands</div>
                     {c.top.length > 0 && <div className="num truncate text-[11px] text-muted">{c.top.join(" · ")}</div>}
-                    <Link href={`/c/${c.platform}/${c.handle}${q}`} className="st-open">open the print →</Link>
+                    <Link href={`/c/${c.platform}/${c.handle}${q}`} className="st-open">Open the print →</Link>
                   </>
                 ) : c.print_status === "failed" ? (
                   <div className="num text-[11px] text-dim">print failed</div>

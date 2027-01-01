@@ -105,7 +105,7 @@ export function BrandView({ brand, stats, rows: allRows, rebook, retail, cobooke
           <div className="mb-2 flex items-baseline justify-between"><div><div className="label">What they're launching</div><div className="text-[13px] text-muted">From {brand.name}'s own Instagram. Second-wave pitch windows run 4 to 8 weeks after the post.</div></div>{brand.ig_handle && <a href={`https://instagram.com/${brand.ig_handle}`} target="_blank" rel="noreferrer" className="num text-[12px] text-muted hover:text-accent">@{brand.ig_handle} ↗</a>}</div>
           <div className="divide-y divide-line">{launches.map((l: any) => { const st = windowStatus(l); return (
             <div key={l.id} className="flex items-start justify-between gap-4 py-2.5">
-              <div className="min-w-0"><div className="text-[14px] font-medium">{l.product || l.summary}</div>{l.spoken || l.on_video ? <div className="truncate text-[12.5px] text-fg">"{l.spoken || l.on_video}"</div> : null}<div className="num text-[11px] text-muted">{l.kind} · {shortDate(l.posted_at)} · <a href={l.url} target="_blank" rel="noreferrer" className="hover:text-accent">open post ↗</a></div></div>
+              <div className="min-w-0"><div className="text-[14px] font-medium">{l.product || l.summary}</div>{l.spoken || l.on_video ? <div className="truncate text-[12.5px] text-fg">"{l.spoken || l.on_video}"</div> : null}<div className="num text-[11px] text-muted">{l.kind} · {shortDate(l.posted_at)} · <a href={l.url} target="_blank" rel="noreferrer" className="hover:text-accent">Open post ↗</a></div></div>
               <span className={`ll-pill ${st === "open" ? "ll-open" : st === "soon" ? "ll-soon" : st === "repush" ? "ll-repush" : "ll-past"}`}>{st === "open" ? "window open" : st === "soon" ? `opens ${shortDate(l.window_start)}` : st === "repush" ? "re-push month" : "passed"}</span>
             </div>); })}</div>
         </section>
@@ -181,10 +181,10 @@ function SpendCard({ stats }: { stats: BrandStats | null }) {
       </div>
       <div className="mt-5">
         <div className="mb-1.5 flex items-baseline justify-between"><span className="text-[12px] text-muted">Bookings by month, all years</span>{peaks.length > 0 && <span className="text-[12px] text-fg">Busiest: {peaks.map((m) => MONTHS[m]).join(", ")}</span>}</div>
-        <div className="flex h-16 items-end gap-1" aria-label="Bookings by calendar month">
+        <div className="flex h-20 items-end gap-1.5" aria-label="Bookings by calendar month">
           {(stats.by_month || Array(12).fill(0)).map((n, i) => (
             <div key={i} className="flex flex-1 flex-col items-center gap-1" title={`${MONTHS[i]}: ${n} booking${n === 1 ? "" : "s"}`}>
-              <div className={`w-full rounded-sm ${peaks.includes(i) ? "bg-accent" : i === cur ? "bg-fg/60" : "bg-line2"}`} style={{ height: `${Math.max(3, (n / max) * 56)}px` }} />
+              <div className={`w-full rounded-md ${peaks.includes(i) ? "bg-gradient-to-b from-[#ea6b9f] to-[#f3a9c6]" : i === cur ? "bg-gradient-to-b from-[#7f9dee] to-[#b3c4f6]" : "bg-gradient-to-b from-[#c9bcf0] to-[#e3dbf9]"}`} style={{ height: `${Math.max(3, (n / max) * 56)}px` }} />
               <span className={`text-[9.5px] ${i === cur ? "font-semibold text-fg" : "text-dim"}`}>{MONTHS[i][0]}</span>
             </div>
           ))}

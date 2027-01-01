@@ -20,9 +20,9 @@ export function ShareBrand({ brandId, initialToken, views }: { brandId: string; 
   return (
     <div className="flex flex-wrap items-center gap-2">
       <input readOnly value={url} onFocus={(e) => e.currentTarget.select()} className="num w-64 rounded-md border border-line bg-surface2 px-2 py-1 text-[11px]" />
-      <button onClick={() => copy()} className="btn-dark !py-1 !text-[11.5px]">{copied ? "copied" : "copy link"}</button>
-      <a href={url} target="_blank" rel="noreferrer" className="num text-[11px] text-muted hover:text-accent">preview ↗</a>
-      <button onClick={off} disabled={busy} className="num text-[11px] text-dim hover:text-bad">turn off link</button>
+      <button onClick={() => copy()} className="btn-dark !py-1 !text-[11.5px]">{copied ? "Copied" : "Copy link"}</button>
+      <a href={url} target="_blank" rel="noreferrer" className="num text-[11px] text-muted hover:text-accent">Preview ↗</a>
+      <button onClick={off} disabled={busy} className="num text-[11px] text-dim hover:text-bad">Turn off link</button>
       <span className="num w-full text-[10px] text-muted">Anyone with the link sees who this brand books, the timeline and launches. Never contacts or pitch history.{views ? ` Opened ${views}×.` : ""}</span>
     </div>
   );

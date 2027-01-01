@@ -41,10 +41,10 @@ export function TitleLabRun({ creatorId, lab, canRun, firstName }: { creatorId: 
       ) : lab?.status === "done" ? (
         <>
           <span className="num text-[11px] text-muted">read {age === 0 ? "today" : `${age} day${age === 1 ? "" : "s"} ago`} · {lab.items_n} videos</span>
-          {canRun && <button onClick={() => go(true)} className="btn-like">re-read ↻</button>}
+          {canRun && <button onClick={() => go(true)} className="btn-ghost !py-1.5 !text-[12px]">Re-read ↻</button>}
         </>
       ) : (
-        canRun ? <button onClick={() => go(false)} className="btn-like">{lab?.status === "failed" ? "try again" : "read the titles →"}</button> : <span className="text-[12px] text-muted">Not read yet.</span>
+        canRun ? <button onClick={() => go(false)} className="btn-ghost !py-1.5 !text-[12px]">{lab?.status === "failed" ? "Try again" : "Read the titles →"}</button> : <span className="text-[12px] text-muted">Not read yet.</span>
       )}
       {err && <span className="text-[12px] text-bad">{err}</span>}
       {lab?.status === "failed" && lab.error && !busy && <span className="text-[12px] text-bad">{lab.error}</span>}
@@ -80,7 +80,7 @@ export function PatternTable({ patterns }: { patterns: Pattern[] }) {
 
 export function TitleRow({ i, rank, kindMedian }: { i: Item; rank?: number; kindMedian: number | null }) {
   return (
-    <a href={i.url} target="_blank" rel="noreferrer" className={`flex items-start gap-3 rounded-lg border border-line border-l-[3px] p-2.5 hover:border-fg ${i.sponsored ? "border-l-[#0e6b45]" : ""}`}>
+    <a href={i.url} target="_blank" rel="noreferrer" className={`flex items-start gap-3 rounded-lg border border-line border-l-[3px] p-2.5 hover:border-blush ${i.sponsored ? "border-l-ok" : ""}`}>
       <div className="num w-[64px] flex-none">
         {rank != null && <div className="text-[10px] text-muted">#{rank}</div>}
         <div className="text-[15px] font-semibold leading-tight text-fg">{i.mult != null ? `${i.mult}x` : "–"}</div>
@@ -117,9 +117,9 @@ export function TitleRewriter({ creatorId, disabled }: { creatorId: string; disa
   }
   return (
     <div>
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") go(); }} maxLength={200} disabled={disabled} placeholder={disabled ? "Run the read first" : "Paste the working title for the next upload…"} className="flex-1 rounded-lg border border-line bg-surface px-3 py-2 text-[14px] text-fg placeholder:text-muted focus:border-fg focus:outline-none disabled:opacity-50" />
-        <button onClick={go} disabled={busy || disabled || !draft.trim()} className="btn-like whitespace-nowrap disabled:opacity-50">{busy ? "writing…" : "try 3 alternatives →"}</button>
+      <div className="flex flex-wrap gap-2">
+        <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") go(); }} maxLength={200} disabled={disabled} placeholder={disabled ? "Run the read first" : "Paste the working title for the next upload…"} className="min-w-[200px] flex-1 rounded-lg border border-line bg-surface px-3 py-2 text-[14px] text-fg placeholder:text-muted focus:border-blush focus:outline-none disabled:opacity-50" />
+        <button onClick={go} disabled={busy || disabled || !draft.trim()} className="btn-ghost !py-1.5 !text-[12px] whitespace-nowrap disabled:opacity-50">{busy ? "Writing…" : "Try 3 alternatives →"}</button>
       </div>
       {err && <p className="mt-2 text-[12px] text-bad">{err}</p>}
       {out && (
@@ -131,7 +131,7 @@ export function TitleRewriter({ creatorId, disabled }: { creatorId: string; disa
                 <div className="text-[14.5px] font-semibold leading-snug text-fg">{o.title}</div>
                 <div className="mt-1 text-[12px] text-muted"><span className="rounded bg-accent px-1.5 py-[1px] text-[10px] font-bold uppercase tracking-wide text-white">{o.pattern}</span> <span className="ml-1">{o.why}</span></div>
               </div>
-              <button onClick={() => { navigator.clipboard.writeText(o.title); setCopied(i); setTimeout(() => setCopied(null), 1500); }} className="num flex-none text-[11px] text-muted hover:text-accent">{copied === i ? "copied" : "copy"}</button>
+              <button onClick={() => { navigator.clipboard.writeText(o.title); setCopied(i); setTimeout(() => setCopied(null), 1500); }} className="num flex-none text-[11px] text-muted hover:text-accent">{copied === i ? "Copied" : "Copy"}</button>
             </div>
           ))}
         </div>
@@ -146,7 +146,7 @@ export function FeedbackNote({ text, firstName }: { text: string; firstName: str
   const full = `Hi ${firstName},\n\n${text}`;
   return (
     <div className="rounded-xl border border-line bg-surface p-4">
-      <div className="mb-2 flex items-center justify-between"><div className="label">note to {firstName}</div><button onClick={() => { navigator.clipboard.writeText(full); setCopied(true); setTimeout(() => setCopied(false), 1500); }} className="num text-[11px] text-muted hover:text-accent">{copied ? "copied" : "copy note"}</button></div>
+      <div className="mb-2 flex items-center justify-between"><div className="label">note to {firstName}</div><button onClick={() => { navigator.clipboard.writeText(full); setCopied(true); setTimeout(() => setCopied(false), 1500); }} className="num text-[11px] text-muted hover:text-accent">{copied ? "Copied" : "Copy note"}</button></div>
       <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-fg">{text}</p>
     </div>
   );

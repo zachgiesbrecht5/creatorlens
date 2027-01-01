@@ -28,9 +28,9 @@ export default async function MyWatchlist() {
   const { data: creators } = pairs.length ? await admin.from("creators_slim").select("handle,platform,display_name,avatar_url,followers,category,performance").or(pairs.join(",")) : { data: [] };
   const rows = (watches || []).map((w) => { const c = (creators || []).find((x) => x.platform === w.platform && String(x.handle).toLowerCase() === String(w.handle).toLowerCase()); const perf = (c?.performance as any) || null; return { platform: w.platform, handle: w.handle, added_by: w.added_by, muted: muted.has(`${w.platform}:${String(w.handle).toLowerCase()}`), name: c?.display_name || w.handle, avatar: c?.avatar_url || null, followers: c?.followers || null, category: c?.category || null, top: perf?.top?.slice(0, 2).map((t: any) => ({ hook: cleanLine(t.spoken || t.on_video || t.on_screen || t.hook), metric: t.metric, url: t.url })) || [] }; });
   return (
-    <div className="mx-auto max-w-5xl">
-      {preview && <div className="mb-4 flex items-center justify-between rounded-lg border border-warn/40 bg-warn/10 px-4 py-2 text-[12.5px]"><span>Previewing as <b>{r.name}</b>.</span><a href="/api/portal/preview?clear=1" className="num text-[11px] text-accent hover:underline">end preview</a></div>}
-      <div className="mb-5"><div className="label mb-1">Your lane</div><h1 className="h1">What your lane says to do this week</h1><p className="mt-1 text-[14px] text-muted">Counted from the creators you and your team follow: the openings they're being rewarded for that you haven't tried, the subjects they're covering that you aren't, and their best posts as proof. Follow anyone, remove anyone.</p></div>
+    <div>
+      {preview && <div className="mb-4 flex items-center justify-between rounded-lg border border-warn/40 bg-warn/10 px-4 py-2 text-[12.5px]"><span>Previewing as <b>{r.name}</b>.</span><a href="/api/portal/preview?clear=1" className="num text-[11px] text-accent hover:underline">End preview</a></div>}
+      <div className="mb-5"><h1 className="h2">What your lane says to do <em>this week</em></h1><p className="mt-1 text-[14px] text-muted">Counted from the creators you and your team follow: the openings they're being rewarded for that you haven't tried, the subjects they're covering that you aren't, and their best posts as proof. Follow anyone, remove anyone.</p></div>
       <MyWatch rows={rows} platform={platform}>
         <LaneBrief brief={brief} first={r.name.split(" ")[0]} laneSize={digest.creators.length} />
         <div className="mt-8">

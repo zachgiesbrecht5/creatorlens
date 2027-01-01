@@ -43,11 +43,10 @@ export default async function Watchlist({ searchParams }: { searchParams: Promis
   const { data: actsRaw } = await admin.from("events").select("id,name,props,created_at").in("user_id", members).in("name", ["creator_followed", "creator_unfollowed", "creator_muted", "creator_unmuted", "creator_saved_idea", "brief_thumbs_up", "brief_thumbs_down"]).gte("created_at", new Date(Date.now() - 30 * 864e5).toISOString()).order("created_at", { ascending: false }).limit(40);
   const acts = (actsRaw || []).filter((a) => matches(norm((a.props as any)?.roster_creator_id)));
   return (
-    <div className="mx-auto max-w-4xl">
+    <div>
       <div className="mb-6 flex items-end justify-between gap-4">
         <div>
-          <div className="label mb-1.5">Watchlist</div>
-          <h1 className="h2">Creators you're watching</h1>
+          <h1 className="h2">Creators you're <em>watching</em></h1>
           <p className="mt-1 text-sm text-muted">Each one is re-printed every week and any brand that shows up new is flagged here. Add a creator from the "watch" link on their print.</p>
         </div>
         {unseen.length > 0 && <MarkSeen />}
@@ -75,7 +74,7 @@ export default async function Watchlist({ searchParams }: { searchParams: Promis
                 {c?.avatar_url ? <img src={c.avatar_url} alt="" className="h-9 w-9 rounded-full object-cover" /> : <div className="h-9 w-9 rounded-full bg-surface2" />}
                 <div className="min-w-0 flex-1">
                   <div className="text-[14px]"><Link href={`/c/${e.platform}/${e.handle}`} className="font-medium hover:text-accent">{c?.display_name || `@${e.handle}`}</Link> <span className="text-muted">picked up {nb.length} new brand{nb.length === 1 ? "" : "s"}</span> <span className="num text-[10.5px] text-dim">· {new Date(e.created_at).toLocaleDateString()}</span></div>
-                  <div className="mt-1 flex flex-wrap gap-1.5">{nb.map((b) => <Link key={b.brand_id} href={`/brands/${b.brand_id}`} className="pill hover:border-fg">{b.brand}</Link>)}</div>
+                  <div className="mt-1 flex flex-wrap gap-1.5">{nb.map((b) => <Link key={b.brand_id} href={`/brands/${b.brand_id}`} className="pill hover:border-blush">{b.brand}</Link>)}</div>
                 </div>
                 {!e.seen && <span className="pill-ok">new</span>}
               </div>

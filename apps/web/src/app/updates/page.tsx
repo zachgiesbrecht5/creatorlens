@@ -19,8 +19,8 @@ export default async function Updates() {
   const byId = new Map((roster || []).map((r) => [r.id, r]));
   const paid = ["pro", "agency", "team", "admin"].includes(profile.plan);
   return (
-    <div className="mx-auto max-w-4xl">
-      <div className="mb-6"><div className="label mb-1.5">Creator updates</div><h1 className="h2">Monthly updates to your creators</h1><p className="mt-1 text-sm text-muted">On the 1st, a draft is written for each creator you've switched on: what was pitched, who replied, what closed, and which brands started booking their lane. You review, edit and send from your own Gmail. Stages come from <Link href="/pipeline" className="text-accent hover:underline">Pipeline</Link>.</p></div>
+    <div>
+      <div className="mb-6"><h1 className="h2">Monthly updates to your <em>creators</em></h1><p className="mt-1 text-sm text-muted">On the 1st, a draft is written for each creator you've switched on: what was pitched, who replied, what closed, and which brands started booking their lane. You review, edit and send from your own Gmail. Stages come from <Link href="/pipeline" className="text-accent hover:underline">Pipeline</Link>.</p></div>
       {!paid && <div className="card mb-6 border-warn/40 p-4 text-[13px]">Monthly updates are part of Pro. <Link href="/pricing" className="text-accent hover:underline">See plans →</Link></div>}
       <div className="card mb-8 divide-y divide-line">
         {(roster || []).map((r) => <UpdateSettings key={r.id} r={r} disabled={!paid} />)}

@@ -4,12 +4,12 @@ import type { Sample } from "@/components/PrintReceipt";
 // Real prints floating behind the hero: creator photo, name, and brand rows
 // with the brand's favicon. Small, in the gutters, always moving.
 const SLOTS = [
-  { left: "1%",  top: "2%",  rot: -6, dur: 14, delay: 0,   w: 230 },
-  { left: "3%",  top: "64%", rot: 4,  dur: 17, delay: -6,  w: 210 },
-  { left: "30%", top: "72%", rot: -3, dur: 15, delay: -11, w: 220 },
-  { left: "46%", top: "-4%", rot: 5,  dur: 16, delay: -3,  w: 210 },
-  { left: "86%", top: "0%",  rot: 7,  dur: 18, delay: -9,  w: 200 },
-  { left: "84%", top: "66%", rot: -5, dur: 13, delay: -14, w: 220 },
+  { left: "-9%", top: "-3%", rot: -7, dur: 14, delay: 0,   w: 205 },
+  { left: "-10%", top: "83%", rot: 5,  dur: 17, delay: -6,  w: 195 },
+  { left: "31%", top: "84%", rot: -4, dur: 15, delay: -11, w: 205 },
+  { left: "36%", top: "-9%", rot: 5,  dur: 16, delay: -3,  w: 190 },
+  { left: "95%", top: "12%", rot: 7,  dur: 18, delay: -9,  w: 195 },
+  { left: "91%", top: "70%", rot: -6, dur: 13, delay: -14, w: 205 },
 ];
 const fav = (d: string) => `https://www.google.com/s2/favicons?domain=${d}&sz=32`;
 

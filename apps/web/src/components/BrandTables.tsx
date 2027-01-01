@@ -37,7 +37,7 @@ export function RebookingTable({ rows }: { rows: any[] }) {
                     <td><Link href={`/brands/${r.brand.id}`} className="font-medium hover:text-accent">{r.brand.name}</Link>{r.brand.category && <span className="pill ml-2">{r.brand.category}</span>}</td>
                     <td className="num text-right"><span className="font-semibold">{ordinal(r.booking_no)}</span></td>
                     <td className="num hidden text-[12px] text-muted sm:table-cell">{shortDate(r.booked_at, true)}</td>
-                    <td className="hidden sm:table-cell">{r.content_url && <a href={r.content_url} target="_blank" rel="noreferrer" className="num text-[12px] text-muted hover:text-accent">open ↗</a>}</td>
+                    <td className="hidden sm:table-cell">{r.content_url && <a href={r.content_url} target="_blank" rel="noreferrer" className="num text-[12px] text-muted hover:text-accent">Open ↗</a>}</td>
                   </tr>))}</tbody>
               </table>
             </div>

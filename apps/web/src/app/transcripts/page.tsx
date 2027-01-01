@@ -27,20 +27,19 @@ export default async function Transcripts({ searchParams }: { searchParams: Prom
   const running = (jobs || []).some((j) => j.status === "queued" || j.status === "running");
 
   return (
-    <main className="mx-auto flex max-w-4xl flex-col gap-6 px-5 py-10">
+    <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <span className="font-mono text-[11px] uppercase tracking-widest text-muted">Transcripts</span>
-        <h1 className="text-[28px] font-semibold tracking-tight">Everything a creator says, reel by reel.</h1>
+        <h1 className="h2">Everything a creator says, reel by <em>reel</em></h1>
         <p className="text-[14px] text-muted">Hears every Instagram reel start to finish and writes down what is said. Reels on licensed music come without a file from Instagram, so those are listed but can&apos;t be heard. Running it again only hears new reels.</p>
       </div>
       <TranscriptRequest />
 
-      <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-white">
+      <div className="flex flex-col card divide-y divide-line">
         {(jobs || []).length === 0 && <p className="px-4 py-3 text-[13px] text-muted">No runs yet.</p>}
         {(jobs || []).map((j) => (
           <div key={j.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-[13px]">
             <Link href={`/transcripts?handle=${j.handle}`} className="font-medium hover:underline">@{j.handle}</Link>
-            <span className="font-mono text-[11px] uppercase text-muted">{j.status}</span>
+            <span className="pill">{j.status}</span>
             <span className="text-muted">{j.total == null ? "finding reels" : `${j.done} of this run heard · ${j.total} reels on the account · ${j.heard} with talking`}</span>
             {j.error && <span className="text-muted">{j.error}</span>}
             <span className="ml-auto flex gap-3 font-mono text-[11px]">
@@ -56,18 +55,18 @@ export default async function Transcripts({ searchParams }: { searchParams: Prom
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-2 text-[13px]">
             <h2 className="mr-2 text-[18px] font-semibold">@{handle}</h2>
-            <Link href={`/transcripts?handle=${handle}`} className={`rounded-md px-3 py-1.5 ${!showAll ? "bg-fg text-white" : "border border-line hover:border-fg"}`}>Talking only</Link>
-            <Link href={`/transcripts?handle=${handle}&all=1`} className={`rounded-md px-3 py-1.5 ${showAll ? "bg-fg text-white" : "border border-line hover:border-fg"}`}>Every reel</Link>
+            <Link href={`/transcripts?handle=${handle}`} className={`chip ${!showAll ? "on" : ""}`}>Talking only</Link>
+            <Link href={`/transcripts?handle=${handle}&all=1`} className={`chip ${showAll ? "on" : ""}`}>Every reel</Link>
             <span className="font-mono text-[11px] text-muted">{rows.length} shown</span>
           </div>
           {rows.length === 0 && <p className="text-[13px] text-muted">Nothing filed yet for this creator.</p>}
           {rows.map((r) => (
-            <article key={r.url} className="flex flex-col gap-2 rounded-lg border border-line bg-white p-4">
+            <article key={r.url} className="flex flex-col gap-2 card p-4">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-muted">
                 <span>{String(r.published_at || "").slice(0, 10)}</span>
                 <span>{LABEL[r.audio] || r.audio}{r.seconds ? ` · ${Math.round(r.seconds)}s` : ""}</span>
                 <span>{(r.likes ?? 0).toLocaleString("en-US")} likes · {(r.comments ?? 0).toLocaleString("en-US")} comments</span>
-                <a href={r.url} target="_blank" rel="noreferrer" className="ml-auto hover:underline">open post</a>
+                <a href={r.url} target="_blank" rel="noreferrer" className="ml-auto hover:underline">Open post</a>
               </div>
               {r.text && <p className="whitespace-pre-wrap text-[14px] leading-relaxed">{r.audio === "music" ? `Sung or sampled: ${r.text}` : r.text}</p>}
               {r.caption && <p className="text-[12px] text-muted">Caption: {String(r.caption).slice(0, 400)}</p>}
@@ -75,6 +74,6 @@ export default async function Transcripts({ searchParams }: { searchParams: Prom
           ))}
         </div>
       )}
-    </main>
+    </div>
   );
 }

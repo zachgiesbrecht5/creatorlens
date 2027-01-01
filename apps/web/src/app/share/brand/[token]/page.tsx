@@ -56,7 +56,7 @@ export default async function SharedBrand({ params }: { params: Promise<{ token:
           <div className="mb-2 text-[13px] text-muted">From {brand.name}'s own Instagram. Brands usually book a second wave of creators 4 to 8 weeks after a launch.</div>
           <div className="divide-y divide-line">{launches.map((l) => { const st = windowStatus(l); return (
             <div key={l.id} className="flex items-start justify-between gap-4 py-2.5">
-              <div className="min-w-0"><div className="text-[13.5px] font-medium">{l.product || l.summary}</div><div className="num text-[10.5px] text-muted">{l.kind} · {new Date(l.posted_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })} · <a href={l.url} target="_blank" rel="noreferrer" className="hover:text-accent">open post ↗</a></div></div>
+              <div className="min-w-0"><div className="text-[13.5px] font-medium">{l.product || l.summary}</div><div className="num text-[10.5px] text-muted">{l.kind} · {new Date(l.posted_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })} · <a href={l.url} target="_blank" rel="noreferrer" className="hover:text-accent">Open post ↗</a></div></div>
               <span className={`ll-pill ${st === "open" ? "ll-open" : st === "soon" ? "ll-soon" : st === "repush" ? "ll-repush" : "ll-past"}`}>{st === "open" ? "window open" : st === "soon" ? `opens ${new Date(l.window_start!).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : st === "repush" ? "re-push month" : "passed"}</span>
             </div>); })}</div>
         </section>

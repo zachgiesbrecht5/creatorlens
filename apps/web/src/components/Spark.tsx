@@ -1,6 +1,6 @@
 // Inline SVG line for a time series. Server-renderable, no library. Values are plotted in order; the
 // last point is marked. Dates are optional labels for the first and last points.
-export function Spark({ values, width = 640, height = 160, labels, format = (v: number) => String(v), stroke = "#2f5bff" }: { values: number[]; width?: number; height?: number; labels?: [string, string]; format?: (v: number) => string; stroke?: string }) {
+export function Spark({ values, width = 640, height = 160, labels, format = (v: number) => String(v), stroke = "var(--rose)" }: { values: number[]; width?: number; height?: number; labels?: [string, string]; format?: (v: number) => string; stroke?: string }) {
   const pts = values.filter((v) => Number.isFinite(v));
   if (pts.length < 2) return <div className="num text-[12px] text-muted">Not enough history yet; this fills in after the next weekly print.</div>;
   const pad = 28, w = width - pad * 2, h = height - pad * 2;
@@ -15,9 +15,9 @@ export function Spark({ values, width = 640, height = 160, labels, format = (v: 
       <path d={area} fill="url(#sparkfill)" />
       <path d={path} fill="none" stroke={stroke} strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />
       <circle cx={x(pts.length - 1)} cy={y(pts[pts.length - 1])} r="4" fill={stroke} />
-      <text x={pad} y={height - 8} className="fill-current text-[10px]" style={{ fill: "#8a90a0", fontFamily: "ui-monospace, monospace" }}>{labels?.[0] || ""} · {format(pts[0])}</text>
-      <text x={width - pad} y={height - 8} textAnchor="end" style={{ fill: "#8a90a0", fontSize: 10, fontFamily: "ui-monospace, monospace" }}>{labels?.[1] || ""} · {format(pts[pts.length - 1])}</text>
-      <text x={pad} y={14} style={{ fill: "#8a90a0", fontSize: 10, fontFamily: "ui-monospace, monospace" }}>high {format(max)} · low {format(min)}</text>
+      <text x={pad} y={height - 8} className="fill-current text-[10px]" style={{ fill: "var(--dim)", fontFamily: "inherit" }}>{labels?.[0] || ""} · {format(pts[0])}</text>
+      <text x={width - pad} y={height - 8} textAnchor="end" style={{ fill: "var(--dim)", fontSize: 10, fontFamily: "inherit" }}>{labels?.[1] || ""} · {format(pts[pts.length - 1])}</text>
+      <text x={pad} y={14} style={{ fill: "var(--dim)", fontSize: 10, fontFamily: "inherit" }}>high {format(max)} · low {format(min)}</text>
     </svg>
   );
 }

@@ -21,7 +21,7 @@ export default async function Report({ params }: P) {
   return (
     <article className="mx-auto max-w-4xl">
       <div className="label mb-2">Sponsorprint index · monthly report</div>
-      <h1 className="h1">Most active creator sponsors, {r.label}</h1>
+      <h1 className="h1">Most active creator <em>sponsors</em>, {r.label}</h1>
       <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-muted">{r.brands} brands made {r.deals} disclosed creator deals across {r.creators} creators this month{delta != null ? `, ${delta >= 0 ? "up" : "down"} ${Math.abs(delta)}% on the month before` : ""}. Counted from public #ad, #partner and "sponsored by" disclosures on YouTube and Instagram; the paid-partnership label without a hashtag is not visible, so treat these as floors.</p>
 
       <section className="mt-10">
@@ -47,7 +47,7 @@ export default async function Report({ params }: P) {
         <section className="mt-10">
           <h2 className="h2">New this month</h2>
           <p className="mt-1 text-[13px] text-muted">Brands with their first disclosed creator deal in the index. New budgets, new programs, worth a pitch.</p>
-          <div className="mt-3 flex flex-wrap gap-2">{r.newcomers.map((b) => <Link key={b.brand_id} href={`/brands/${b.brand_id}`} className="pill hover:border-fg">{b.brand} <span className="num text-dim">· {b.deals}</span></Link>)}</div>
+          <div className="mt-3 flex flex-wrap gap-2">{r.newcomers.map((b) => <Link key={b.brand_id} href={`/brands/${b.brand_id}`} className="pill hover:border-blush">{b.brand} <span className="num text-dim">· {b.deals}</span></Link>)}</div>
         </section>
       )}
 

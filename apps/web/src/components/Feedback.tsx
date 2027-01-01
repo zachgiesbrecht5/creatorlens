@@ -26,15 +26,15 @@ export function Feedback({ signedIn }: { signedIn: boolean }) {
   }
 
   if (!open) return (
-    <button onClick={() => setOpen(true)} className="fixed bottom-5 right-5 z-30 rounded-full border border-line bg-surface px-4 py-2 font-mono text-[12px] text-muted shadow-sm hover:border-fg hover:text-fg" style={{ marginBottom: "env(safe-area-inset-bottom, 0px)" }}>
-      Feedback · Ask
+    <button onClick={() => setOpen(true)} className="fixed bottom-5 right-5 z-30 rounded-full border border-line2 bg-white px-4 py-2 text-[12.5px] font-medium text-muted shadow-pop hover:text-accent" style={{ marginBottom: "env(safe-area-inset-bottom, 0px)" }}>
+      Feedback
     </button>
   );
   return (
-    <div className="fixed bottom-5 right-5 z-30 w-[320px] max-w-[calc(100vw-2.5rem)] rounded-xl border border-line bg-surface p-4 shadow-lg" style={{ marginBottom: "env(safe-area-inset-bottom, 0px)" }}>
+    <div className="fixed bottom-5 right-5 z-30 w-[320px] max-w-[calc(100vw-2.5rem)] rounded-xl bg-white p-4 shadow-pop" style={{ marginBottom: "env(safe-area-inset-bottom, 0px)" }}>
       <div className="flex items-center justify-between">
-        <div className="flex gap-1 font-mono text-[11px]">
-          {(["feedback", "question"] as const).map((k) => <button key={k} onClick={() => setKind(k)} className={`rounded px-2 py-0.5 ${kind === k ? "bg-fg text-white" : "text-muted hover:text-fg"}`}>{k === "feedback" ? "Feedback" : "Ask a question"}</button>)}
+        <div className="seg">
+          {(["feedback", "question"] as const).map((k) => <button key={k} onClick={() => setKind(k)} className={kind === k ? "on" : ""}>{k === "feedback" ? "Feedback" : "Ask a question"}</button>)}
         </div>
         <button onClick={() => setOpen(false)} className="text-dim hover:text-fg" aria-label="Close">✕</button>
       </div>
@@ -44,12 +44,12 @@ export function Feedback({ signedIn }: { signedIn: boolean }) {
         <>
           {kind === "feedback" && (
             <div className="mt-3 flex gap-1.5">
-              {MOODS.map((m) => <button key={m.k} onClick={() => setMood(m.k)} className={`flex-1 rounded-md border px-2 py-1.5 text-[12px] ${mood === m.k ? "border-fg bg-surface2" : "border-line text-muted hover:border-fg"}`}>{m.label}</button>)}
+              {MOODS.map((m) => <button key={m.k} onClick={() => setMood(m.k)} className={`flex-1 rounded-full border px-2 py-1.5 text-[12px] ${mood === m.k ? "border-blush bg-accentSoft text-accent" : "border-line text-muted hover:border-blush"}`}>{m.label}</button>)}
             </div>
           )}
           <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={3} placeholder={kind === "question" ? "What can we help with?" : mood === "stuck" ? "Where did you get stuck?" : "What would make this better?"}
-            className="mt-3 w-full resize-none rounded-md border border-line bg-transparent p-2 text-[13px] outline-none focus:border-fg" />
-          {!signedIn && <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder={kind === "question" ? "Your email (so we can answer)" : "Email (optional)"} className="mt-2 w-full rounded-md border border-line bg-transparent px-2 py-1.5 text-[12px] outline-none focus:border-fg" />}
+            className="mt-3 w-full resize-none rounded-xl border border-line2 bg-transparent p-3 text-[13px] outline-none focus:border-blush" />
+          {!signedIn && <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder={kind === "question" ? "Your email (so we can answer)" : "Email (optional)"} className="mt-2 w-full rounded-md border border-line bg-transparent px-2 py-1.5 text-[12px] outline-none focus:border-blush" />}
           <button onClick={send} disabled={state === "sending" || (!mood && !body.trim())} className="btn-dark mt-3 w-full justify-center disabled:opacity-50">{state === "sending" ? "Sending…" : "Send"}</button>
           {err && <p className="mt-2 text-center text-[11px] text-bad">{err}</p>}
         </>

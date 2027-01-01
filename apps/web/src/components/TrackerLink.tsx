@@ -15,9 +15,9 @@ export function TrackerLink({ initialId, note, connected }: { initialId: string 
   return (
     <div className="mt-2">
       <div className="flex flex-wrap items-center gap-2">
-        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" className="input-flat !w-[420px] !py-1.5 font-mono text-[12px]" />
-        <button onClick={() => save(false)} disabled={busy || !url} className="btn-dark !py-1.5 !text-[12px] disabled:opacity-50">{initialId ? "update" : "link tracker"}</button>
-        {initialId && <button onClick={() => save(true)} disabled={busy} className="btn-ghost !py-1.5 !text-[12px]">unlink</button>}
+        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" className="input-flat !w-[420px] max-w-full !py-1.5 font-mono text-[12px]" />
+        <button onClick={() => save(false)} disabled={busy || !url} className="btn-dark !py-1.5 !text-[12px] disabled:opacity-50">{initialId ? "Update" : "Link tracker"}</button>
+        {initialId && <button onClick={() => save(true)} disabled={busy} className="btn-ghost !py-1.5 !text-[12px]">Unlink</button>}
       </div>
       {!connected && <p className="num mt-1.5 text-[11px] text-warn">Needs Gmail connected with the sheet permission (reconnect Gmail above once; the sheet permission is read-only).</p>}
       {(msg || note) && <p className="num mt-1.5 text-[11px] text-muted">{msg || note}</p>}

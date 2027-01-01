@@ -35,7 +35,7 @@ export function SwipeDeck({ hoodId, candidates, onVerdict, onClose }: { hoodId: 
   });
   if (!c) return (
     <div className="sw-overlay" onClick={onClose}>
-      <div className="sw-done" onClick={(e) => e.stopPropagation()}><div className="text-[18px] font-semibold">That's everyone in this round.</div><div className="mt-1 text-[13px] text-muted">Your likes and passes shape the next three. The printer keeps going if fewer than two matched.</div><button onClick={onClose} className="btn-dark mt-4 !py-1.5 !text-[12px]">back to the cards</button></div>
+      <div className="sw-done" onClick={(e) => e.stopPropagation()}><div className="text-[18px] font-semibold">That's everyone in this round.</div><div className="mt-1 text-[13px] text-muted">Your likes and passes shape the next three. The printer keeps going if fewer than two matched.</div><button onClick={onClose} className="btn-dark mt-4 !py-1.5 !text-[12px]">Back to the cards</button></div>
     </div>
   );
   const media = (c.media || []).slice(0, 3);
@@ -51,7 +51,7 @@ export function SwipeDeck({ hoodId, candidates, onVerdict, onClose }: { hoodId: 
         <div className="sw-top">
           {c.avatar_url ? <img src={c.avatar_url} alt="" /> : <span className="st-chip-blank" style={{ width: 52, height: 52 }} />}
           <div className="min-w-0"><div className="truncate text-[17px] font-semibold tracking-tight">{c.display_name}</div><div className="num text-[11px] text-muted">@{c.handle} · {fmt(c.followers)} · {c.platform === "youtube" ? "YouTube" : "Instagram"}{c.brands > 0 ? ` · ${c.brands} brands` : ""}</div></div>
-          <a href={c.platform === "youtube" ? `https://www.youtube.com/${c.handle.startsWith("UC") ? "channel/" : "@"}${c.handle}` : `https://www.instagram.com/${c.handle}/`} target="_blank" rel="noreferrer" className="num ml-auto text-[10.5px] text-dim hover:text-accent">open profile ↗</a>
+          <a href={c.platform === "youtube" ? `https://www.youtube.com/${c.handle.startsWith("UC") ? "channel/" : "@"}${c.handle}` : `https://www.instagram.com/${c.handle}/`} target="_blank" rel="noreferrer" className="num ml-auto text-[10.5px] text-dim hover:text-accent">Open profile ↗</a>
         </div>
         <p className="sw-why">{c.reason}</p>
         {media.length > 0 ? (

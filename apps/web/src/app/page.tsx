@@ -86,18 +86,18 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         <Workspace insider={!!insider} spending={spending} rebooked={rebooked} />
       ) : (
       /* Hero: the print is the product. Headline left, the machine on the right. */
-      <section className="hero -mx-6 -mt-10 px-6 pb-16 pt-14 md:pt-20">
+      <section className="hero">
         <FloatingPrints samples={samples} />
-        <div className="relative z-10 mx-auto grid max-w-6xl items-center gap-12 md:grid-cols-12">
+        <div className="relative z-10 mx-auto grid max-w-6xl grid-cols-1 items-center gap-12 md:grid-cols-12">
           <div className="md:col-span-6">
-            <h1 className="h1 max-w-xl text-white">Pull a creator&apos;s sponsor print.</h1>
+            <h1 className="h1 max-w-xl">Pull a creator&apos;s sponsor <em>print.</em></h1>
             <p className="mt-6 max-w-lg text-lg leading-relaxed text-white/70">
               Every brand that has paid them, the post that proves it, and the person to email. Twenty seconds from a handle to a pitch for your own talent.
             </p>
             <div className="mt-8 max-w-xl">
               <div data-tour="search"><SearchBox signedIn={!!user} cta="Pull the print" /></div>
             </div>
-            <p className="mt-4 text-[13px] text-white/45">Public posts only, read through the official YouTube and Instagram APIs. Nothing is ever sent for you.</p>
+            <p className="mt-4 text-[13px]">Public posts only, read through the official YouTube and Instagram APIs. Nothing is ever sent for you.</p>
           </div>
           <div className="md:col-span-6 md:pl-6">
             <PrintReceipt indexDeals={deals ?? 0} samples={samples} />
@@ -116,7 +116,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
           <div className="mb-3 flex items-baseline justify-between"><div><div className="label">This morning's drop</div><div className="text-[13px] text-muted">Three prints in your lane, picked overnight from your roster. Yours to open, free.</div></div><div className="num text-[11px] text-dim">{new Date().toLocaleDateString(undefined, { weekday: "long" })}</div></div>
           <div className="grid gap-3 md:grid-cols-3">
             {dropCards.map((f) => (
-              <Link key={f.id} href={`/c/${f.platform}/${f.handle}`} className="card group border-fg/20 p-4 transition hover:border-fg">
+              <Link key={f.id} href={`/c/${f.platform}/${f.handle}`} className="card group border-fg/20 p-4 transition hover:border-blush">
                 <div className="flex items-center gap-3">
                   {f.avatar_url ? <img src={f.avatar_url} alt="" className="h-11 w-11 rounded-full object-cover" /> : <div className="h-11 w-11 rounded-full bg-surface2" />}
                   <div className="min-w-0"><div className="truncate text-[14px] font-semibold tracking-tight group-hover:text-accent">{f.display_name || f.handle}</div><div className="num truncate text-[10.5px] text-muted">{f.platform === "youtube" ? "YouTube" : "Instagram"} · {f.followers ? (f.followers >= 1e6 ? `${(f.followers / 1e6).toFixed(1)}M` : f.followers >= 1e3 ? `${Math.round(f.followers / 1e3)}K` : f.followers) : ""}</div></div>
@@ -141,7 +141,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
           </div>
           <div className="grid gap-3 md:grid-cols-3">
             {freshCards.map((f) => (
-              <Link key={f.id} href={`/c/${f.platform}/${f.handle}`} className="card group p-4 transition hover:border-fg">
+              <Link key={f.id} href={`/c/${f.platform}/${f.handle}`} className="card group p-4 transition hover:border-blush">
                 <div className="flex items-center gap-3">
                   {f.avatar_url ? <img src={f.avatar_url} alt="" className="h-11 w-11 rounded-full object-cover" /> : <div className="h-11 w-11 rounded-full bg-surface2" />}
                   <div className="min-w-0">
@@ -166,7 +166,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
           </div>
           <div className="grid grid-cols-2 gap-2 md:grid-cols-4 lg:grid-cols-6">
             {recentList.map((c) => (
-              <Link key={c.platform + c.handle} href={`/c/${c.platform}/${c.handle}`} className="card flex items-center gap-3 p-3 transition hover:border-fg">
+              <Link key={c.platform + c.handle} href={`/c/${c.platform}/${c.handle}`} className="card flex items-center gap-3 p-3 transition hover:border-blush">
                 {c.avatar_url ? <img src={c.avatar_url} alt="" className="h-8 w-8 rounded-full object-cover" /> : <div className="h-8 w-8 rounded-full bg-surface2" />}
                 <div className="min-w-0">
                   <div className="truncate text-[13px] font-medium">{c.display_name || c.handle}</div>
@@ -180,8 +180,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
 
       {!user && <>
       {/* The journey is a real sequence, so a rail with three stops is honest here. */}
-      <section className="mt-20">
-        <h2 className="h2">From handle to pitch</h2>
+      <section className="card relative z-10 mt-16 p-7 md:p-10">
+        <h2 className="h2">From handle to <em>pitch</em></h2>
         <div className="rail mt-8 grid gap-10 md:grid-cols-3">
           <Stop title="Type a handle" body="YouTube or Instagram. Up to two years of videos or the last hundred posts are read in about twenty seconds. If someone already pulled this print, it opens instantly and costs nothing." />
           <Stop title="Read the print" body="Every sponsor, gifted deal and affiliate, with the caption line that gave it away and a link to the post. Brands that came back are marked repeat, because a brand that books twice is the one to call." />
@@ -191,14 +191,14 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
 
       <section className="mt-24 grid items-start gap-10 md:grid-cols-12">
         <div className="md:col-span-5">
-          <h2 className="h2">What comes out the other end</h2>
+          <h2 className="h2">What comes out the <em>other end</em></h2>
           <p className="mt-4 max-w-md text-[15px] leading-relaxed text-muted">
             The scanned creator is the evidence. The pitch is for someone on your roster. Your style guide sets the voice, your signature closes it, and the brand&apos;s own booking history is the argument.
           </p>
           <p className="mt-6 text-[12px] text-dim">Illustrative. Names, brand and figures are invented.</p>
         </div>
         <div className="md:col-span-7">
-          <div className="border-l-2 border-line pl-6 text-[14.5px] leading-relaxed">
+          <div className="rounded-[20px] bg-[#fffdfe] p-7 text-[14.5px] leading-relaxed shadow-pop">
             <div className="num text-[11px] text-dim">To d.reyes@hearthline.co</div>
             <div className="num mb-5 text-[11px] text-dim">Subject: Priya Nair for Hearthline&apos;s holiday cookware push</div>
             <p>Hi Dana,</p>
@@ -210,7 +210,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         </div>
       </section>
 
-      <section className="mt-24 flex flex-wrap items-center justify-between gap-6 border-t border-line pt-10">
+      <section className="mt-24 flex flex-wrap items-center justify-between gap-6 card p-7 md:p-10">
         <div className="max-w-xl">
           <div className="text-lg font-semibold tracking-tight">Prints are free. Pay for the pitch.</div>
           <p className="mt-2 text-[15px] leading-relaxed text-muted">Sign in with Google and print any creator for free. Contacts, pitch drafts, research and neighborhoods come with a free taste, and Pro is $49 a month when you pitch every week. Beta users keep 30% off for as long as they stay subscribed.</p>

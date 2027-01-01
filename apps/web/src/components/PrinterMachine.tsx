@@ -9,27 +9,27 @@ export function PrinterMachine({ lcd, lines, printing, onFeed, className }: { lc
   return (
     <svg className={`rc-machine ${className || ""}`} viewBox="0 0 440 120" xmlns="http://www.w3.org/2000/svg" role="img" aria-label={onFeed ? "Receipt printer. Press FEED to print again." : "Receipt printer"}>
       <defs>
-        <linearGradient id="rcBody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#3a404c" /><stop offset=".55" stopColor="#1c2029" /><stop offset="1" stopColor="#0b0d12" /></linearGradient>
-        <linearGradient id="rcLid" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#4a505d" /><stop offset="1" stopColor="#262b35" /></linearGradient>
-        <linearGradient id="rcSlot" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#000" /><stop offset="1" stopColor="#1a1e26" /></linearGradient>
+        <linearGradient id="rcBody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#ffffff" /><stop offset=".5" stopColor="#f3eefb" /><stop offset="1" stopColor="#d3c8ec" /></linearGradient>
+        <linearGradient id="rcLid" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#ffffff" /><stop offset="1" stopColor="#e4dbf5" /></linearGradient>
+        <linearGradient id="rcSlot" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#6d6297" /><stop offset="1" stopColor="#b9adda" /></linearGradient>
+        <linearGradient id="rcGlow" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#ffb3cf" /><stop offset="1" stopColor="#cdbcff" /></linearGradient>
+        <radialGradient id="rcKnob" cx=".36" cy=".3" r=".8"><stop offset="0" stopColor="#ffd5e4" /><stop offset=".45" stopColor="#ea6b9f" /><stop offset="1" stopColor="#b92d6c" /></radialGradient>
       </defs>
-      <ellipse cx="220" cy="118" rx="200" ry="6" fill="rgba(11,13,18,.28)" />
-      <rect x="8" y="30" width="424" height="82" rx="14" fill="url(#rcBody)" />
-      <rect x="8" y="30" width="424" height="82" rx="14" fill="none" stroke="rgba(255,255,255,.08)" />
-      <rect x="26" y="8" width="388" height="40" rx="12" fill="url(#rcLid)" />
-      <rect x="26" y="8" width="388" height="40" rx="12" fill="none" stroke="rgba(255,255,255,.12)" />
-      <line x1="60" y1="22" x2="380" y2="22" stroke="rgba(255,255,255,.08)" />
-      <text x="220" y="40" textAnchor="middle" fontFamily="var(--font-sans), Inter, sans-serif" fontSize="9" letterSpacing="2.5" fill="rgba(255,255,255,.35)">SPONSORPRINT</text>
-      <rect x="26" y="62" width="300" height="30" rx="5" fill="#0a1a12" stroke="rgba(43,208,124,.25)" />
-      <text x="38" y="82" fontFamily="var(--font-mono), monospace" fontSize="12" fill="#2bd07c" letterSpacing="1">{text}{lines && <tspan className="rc-cursor">▌</tspan>}</text>
+      <ellipse cx="220" cy="113" rx="196" ry="6" fill="rgba(91,79,150,.22)" />
+      <rect x="8" y="30" width="424" height="82" rx="20" fill="url(#rcBody)" stroke="#fff" />
+      <rect x="26" y="8" width="388" height="40" rx="16" fill="url(#rcLid)" stroke="#fff" />
+      <path d="M44 15h352" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" opacity=".9" />
+      <text x="220" y="36" textAnchor="middle" fontFamily="var(--font-sans), Inter, sans-serif" fontSize="10.5" fontWeight="600" letterSpacing="-.2" fill="#8d83b5">sponsorprint</text>
+      <rect x="26" y="60" width="300" height="32" rx="11" fill="#302c52" />
+      <rect x="26" y="60" width="300" height="13" rx="11" fill="#fff" opacity=".06" />
+      <text x="40" y="80.5" fontFamily="var(--font-mono), monospace" fontSize="12" fill="url(#rcGlow)" letterSpacing="1">{text}{lines && <tspan className="rc-cursor">▌</tspan>}</text>
       <g className={onFeed ? "rc-feedbtn" : ""} onClick={onFeed} role={onFeed ? "button" : undefined} tabIndex={onFeed ? 0 : undefined} onKeyDown={(e) => { if (onFeed && (e.key === "Enter" || e.key === " ")) onFeed(); }}>
         {onFeed && <title>Print again, with sound</title>}
-        <circle cx="386" cy="77" r="13" fill="#161a22" stroke="rgba(255,255,255,.12)" />
-        <text x="386" y="80.5" textAnchor="middle" fontFamily="var(--font-mono), monospace" fontSize="7" fill="rgba(255,255,255,.55)" letterSpacing="1" pointerEvents="none">FEED</text>
+        <circle cx="376" cy="76" r="15" fill="url(#rcKnob)" />
+        <path d="M376 70v11m-4.500-4.500 4.500 4.500 4.500-4.500" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" />
       </g>
-      <circle className={printing ? "rc-led rc-led-busy" : "rc-led rc-led-idle"} cx="414" cy="77" r="4" />
-      <rect x="24" y="100" width="392" height="9" rx="3" fill="url(#rcSlot)" />
-      <rect x="24" y="100" width="392" height="9" rx="3" fill="none" stroke="rgba(255,255,255,.06)" />
+      <circle className={printing ? "rc-led rc-led-busy" : "rc-led rc-led-idle"} cx="410" cy="76" r="4" />
+      <rect x="24" y="100" width="392" height="8" rx="4" fill="url(#rcSlot)" />
     </svg>
   );
 }

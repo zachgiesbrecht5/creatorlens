@@ -7,8 +7,7 @@ import { pace, shortDate } from "@/lib/brand-intel";
 export function Workspace({ insider, spending, rebooked }: { insider: boolean; spending: any[]; rebooked: any[] }) {
   return (
     <section>
-      <div className="label mb-1.5">Workspace</div>
-      <h1 className="h2 text-3xl">Find your next brand partner</h1>
+      <h1 className="h2">Find your next <em>brand partner</em></h1>
       <div className="mt-5 grid gap-4 lg:grid-cols-2">
         <div className="card min-w-0 p-5" data-tour="brand">
           <div className="text-[15px] font-semibold tracking-tight">Look up a brand</div>
@@ -25,7 +24,7 @@ export function Workspace({ insider, spending, rebooked }: { insider: boolean; s
       {insider && (spending.length > 0 || rebooked.length > 0) && (
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
           <div className="card min-w-0 overflow-hidden">
-            <div className="flex items-baseline justify-between px-5 pb-2 pt-4"><div className="text-[15px] font-semibold tracking-tight">Ramping up</div><Link href="/brands?sort=rising" className="text-[12.5px] text-accent hover:underline">all rising brands</Link></div>
+            <div className="flex items-baseline justify-between px-5 pb-2 pt-4"><div className="text-[15px] font-semibold tracking-tight">Ramping up</div><Link href="/brands?sort=rising" className="text-[12.5px] text-accent hover:underline">All rising brands</Link></div>
             <ul className="divide-y divide-line">{spending.map((b) => { const p = pace(b.bookings_90d, b.bookings_prev_90d); return (
               <li key={b.id}><Link href={`/brands/${b.id}`} className="flex items-center justify-between gap-3 px-5 py-2.5 hover:bg-accentSoft/40">
                 <span className="min-w-0"><span className="block truncate text-[14px] font-medium">{b.name}</span><span className="num block text-[11.5px] text-muted">{b.category || "Uncategorized"} · {b.paid_creators} creators{b.rebook_rate != null ? ` · ${Math.round(Number(b.rebook_rate) * 100)}% rebook` : ""}</span></span>
@@ -33,7 +32,7 @@ export function Workspace({ insider, spending, rebooked }: { insider: boolean; s
               </Link></li>); })}</ul>
           </div>
           <div className="card min-w-0 overflow-hidden">
-            <div className="flex items-baseline justify-between px-5 pb-2 pt-4"><div className="text-[15px] font-semibold tracking-tight">Just rebooked</div><Link href="/brands?view=rebooking" className="text-[12.5px] text-accent hover:underline">see all</Link></div>
+            <div className="flex items-baseline justify-between px-5 pb-2 pt-4"><div className="text-[15px] font-semibold tracking-tight">Just rebooked</div><Link href="/brands?view=rebooking" className="text-[12.5px] text-accent hover:underline">See all</Link></div>
             <ul className="divide-y divide-line">{rebooked.map((r) => (
               <li key={r.creator_id + r.brand_id + r.booked_at} className="flex items-center justify-between gap-3 px-5 py-2.5">
                 <Link href={`/c/${r.creator.platform}/${r.creator.handle}`} className="flex min-w-0 items-center gap-2.5 hover:text-accent">{r.creator.avatar_url ? <img src={r.creator.avatar_url} alt="" className="h-7 w-7 shrink-0 rounded-full object-cover" /> : <span className="h-7 w-7 shrink-0 rounded-full bg-surface2" />}<span className="truncate text-[14px] font-medium">{r.creator.display_name || r.creator.handle}</span></Link>

@@ -51,8 +51,8 @@ export function BrandMap({ brands }: { brands: MapBrand[] }) {
           <div className="num text-[11px] text-muted">right = booked recently · up = books bigger creators · size = deals · ring: <span style={{ color: "#c4302b" }}>YouTube</span> / <span style={{ color: "#b13589" }}>Instagram</span> / both</div>
         </div>
         <div className="flex flex-wrap gap-1 font-mono text-[11px]">
-          <button onClick={() => setCat(null)} className={`rounded px-2 py-0.5 ${!cat ? "bg-fg text-white" : "text-muted hover:text-fg"}`}>all</button>
-          {cats.slice(0, 12).map((c) => <button key={c} onClick={() => setCat(cat === c ? null : c)} className={`rounded px-2 py-0.5 ${cat === c ? "bg-fg text-white" : "text-muted hover:text-fg"}`}>{c}</button>)}
+          <button onClick={() => setCat(null)} className={`chip ${!cat ? "on" : ""}`}>All</button>
+          {cats.slice(0, 12).map((c) => <button key={c} onClick={() => setCat(cat === c ? null : c)} className={`chip ${cat === c ? "on" : ""}`}>{c}</button>)}
         </div>
       </div>
       <div className="relative">
@@ -63,18 +63,18 @@ export function BrandMap({ brands }: { brands: MapBrand[] }) {
           </defs>
           {yTicks.map((f) => (
             <g key={f}>
-              <line x1={PAD.l} x2={W - PAD.r} y1={y(f)} y2={y(f)} stroke="#e4e6ea" strokeDasharray="2 4" />
-              <text x={PAD.l - 10} y={y(f) + 4} textAnchor="end" fontFamily="var(--font-mono), monospace" fontSize="10" fill="#8b93a1">{short(f)}</text>
+              <line x1={PAD.l} x2={W - PAD.r} y1={y(f)} y2={y(f)} stroke="var(--line-2)" strokeDasharray="2 4" />
+              <text x={PAD.l - 10} y={y(f) + 4} textAnchor="end" fontFamily="inherit" fontSize="11" fill="var(--dim)">{short(f)}</text>
             </g>
           ))}
           {xTicks.map((d) => (
             <g key={d.getTime()}>
-              <line x1={x(d.toISOString())} x2={x(d.toISOString())} y1={PAD.t} y2={H - PAD.b} stroke="#eef0f3" />
-              <text x={x(d.toISOString()) + 4} y={H - PAD.b + 18} fontFamily="var(--font-mono), monospace" fontSize="10" fill="#8b93a1">{`Q${Math.floor(d.getMonth() / 3) + 1} ${String(d.getFullYear()).slice(2)}`}</text>
+              <line x1={x(d.toISOString())} x2={x(d.toISOString())} y1={PAD.t} y2={H - PAD.b} stroke="var(--line)" />
+              <text x={x(d.toISOString()) + 4} y={H - PAD.b + 18} fontFamily="inherit" fontSize="11" fill="var(--dim)">{`Q${Math.floor(d.getMonth() / 3) + 1} ${String(d.getFullYear()).slice(2)}`}</text>
             </g>
           ))}
-          <text x={PAD.l - 10} y={PAD.t - 8} textAnchor="end" fontFamily="var(--font-mono), monospace" fontSize="10" fill="#8b93a1">audience they book</text>
-          <text x={W - PAD.r} y={H - PAD.b + 34} textAnchor="end" fontFamily="var(--font-mono), monospace" fontSize="10" fill="#8b93a1">last booked →</text>
+          <text x={PAD.l - 10} y={PAD.t - 8} textAnchor="end" fontFamily="inherit" fontSize="11" fill="var(--dim)">audience they book</text>
+          <text x={W - PAD.r} y={H - PAD.b + 34} textAnchor="end" fontFamily="inherit" fontSize="11" fill="var(--dim)">last booked →</text>
           {pts.map((b) => {
             const dim = cat && b.category !== cat;
             const cx = x(b.last_seen!), cy = y(b.median_followers!), rr = r(b.deals);
@@ -87,9 +87,9 @@ export function BrandMap({ brands }: { brands: MapBrand[] }) {
                   {src ? (
                     <image href={src} x={cx - rr * 0.62} y={cy - rr * 0.62} width={rr * 1.24} height={rr * 1.24} preserveAspectRatio="xMidYMid meet" style={{ borderRadius: "50%" }} />
                   ) : (
-                    <text x={cx} y={cy + 4} textAnchor="middle" fontFamily="var(--font-sans), Inter, sans-serif" fontSize={rr * 0.8} fontWeight="600" fill="#0b0d12">{b.name.slice(0, 1)}</text>
+                    <text x={cx} y={cy + 4} textAnchor="middle" fontFamily="var(--font-sans), Inter, sans-serif" fontSize={rr * 0.8} fontWeight="600" fill="var(--ink)">{b.name.slice(0, 1)}</text>
                   )}
-                  {rr >= 22 && <text x={cx} y={cy + rr + 12} textAnchor="middle" fontFamily="var(--font-sans), Inter, sans-serif" fontSize="10" fill="#5b6472">{b.name}</text>}
+                  {rr >= 22 && <text x={cx} y={cy + rr + 12} textAnchor="middle" fontFamily="var(--font-sans), Inter, sans-serif" fontSize="10" fill="var(--muted)">{b.name}</text>}
                 </g>
               </Link>
             );

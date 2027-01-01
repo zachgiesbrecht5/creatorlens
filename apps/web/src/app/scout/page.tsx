@@ -38,27 +38,26 @@ export default async function Scout({ searchParams }: { searchParams: Promise<{ 
   const href = (p: Record<string, string | null>) => { const u = new URLSearchParams(); const all = { tab, lane, open: openOnly ? "1" : null, ...p }; for (const [k, v] of Object.entries(all)) if (v && !(k === "tab" && v === "new")) u.set(k, v); const s = u.toString(); return s ? `/scout?${s}` : "/scout"; };
 
   return (
-    <main className="mx-auto flex max-w-4xl flex-col gap-6 px-5 py-10">
+    <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <span className="font-mono text-[11px] uppercase tracking-widest text-muted">Scout</span>
-        <h1 className="text-[28px] font-semibold tracking-tight">Channels worth a conversation.</h1>
+        <h1 className="h2">Channels worth a <em>conversation</em></h1>
         <p className="text-[14px] text-muted">The scout searches YouTube around the clock for mid-size channels whose latest video ran far above their own usual views, prints them, and shows who is paying them. It can't see who already has a manager, so check before you reach out.</p>
-        <p className="font-mono text-[11px] text-muted">Today: {todays.length} search{todays.length === 1 ? "" : "es"} · {todays.reduce((s, r: any) => s + (r.kept || 0), 0)} channels filed · {units.toLocaleString()} YouTube units{lastError ? ` · last error: ${lastError.slice(0, 120)}` : ""}</p>
+        <p className="text-[12.5px] text-muted">Today: {todays.length} search{todays.length === 1 ? "" : "es"} · {todays.reduce((s, r: any) => s + (r.kept || 0), 0)} channels filed · {units.toLocaleString()} YouTube units{lastError ? ` · last error: ${lastError.slice(0, 120)}` : ""}</p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
         {TABS.map(([k, label], i) => (
-          <Link key={k} href={href({ tab: k })} className={`rounded-md px-3 py-1.5 ${tab === k ? "bg-fg text-white" : "border border-line hover:border-fg"}`}>{label} <span className="font-mono text-[11px] opacity-70">{counts[i].count || 0}</span></Link>
+          <Link key={k} href={href({ tab: k })} className={`chip ${tab === k ? "on" : ""}`}>{label} <span className="font-mono text-[11px] opacity-70">{counts[i].count || 0}</span></Link>
         ))}
-        <span className="mx-1 text-muted">·</span>
-        <Link href={href({ open: openOnly ? null : "1" })} className={`rounded-md px-3 py-1.5 ${openOnly ? "bg-fg text-white" : "border border-line hover:border-fg"}`}>No sponsors yet</Link>
+        <span className="mx-1 h-4 w-px bg-line2" />
+        <Link href={href({ open: openOnly ? null : "1" })} className={`chip ${openOnly ? "on" : ""}`}>No sponsors yet</Link>
         {lanes.map((l) => (
-          <Link key={l} href={href({ lane: lane === l ? null : l })} className={`rounded-md px-3 py-1.5 ${lane === l ? "bg-fg text-white" : "border border-line hover:border-fg"}`}>{l}</Link>
+          <Link key={l} href={href({ lane: lane === l ? null : l })} className={`chip ${lane === l ? "on" : ""}`}>{l}</Link>
         ))}
       </div>
 
       <ScoutBoard candidates={candidates} tab={tab} />
       <ScoutQueries queries={qs} />
-    </main>
+    </div>
   );
 }

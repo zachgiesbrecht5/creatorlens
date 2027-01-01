@@ -20,8 +20,7 @@ export default async function MyScans() {
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="label mb-1.5">History</div>
-          <h1 className="h2">My scans</h1>
+          <h1 className="h2">My <em>scans</em></h1>
           <p className="mt-1 text-sm text-muted">Every creator you have looked up. Results stay in the shared index, so reopening one is free.</p>
         </div>
         <Link href="/" className="btn-primary">New scan</Link>

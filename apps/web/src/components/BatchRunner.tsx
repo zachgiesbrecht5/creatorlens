@@ -48,9 +48,9 @@ export function BatchRunner() {
   return (
     <div>
       <div className="card p-5">
-        <div className="mb-3 flex gap-1 rounded-md bg-surface2 p-0.5 font-mono text-[12px] w-max">
-          {(["youtube", "instagram"] as const).map((p) => <button key={p} onClick={() => setPlatform(p)} className={`rounded px-3 py-1 ${platform === p ? "bg-surface text-fg shadow-card" : "text-muted hover:text-fg"}`}>{p === "youtube" ? "YouTube" : "Instagram"}</button>)}
-          <span className="self-center px-2 text-[11px] text-dim">default for bare handles · links and yt:/ig: prefixes override</span>
+        <div className="mb-3 flex flex-wrap items-center gap-3"><div className="seg">
+          {(["youtube", "instagram"] as const).map((p) => <button key={p} onClick={() => setPlatform(p)} className={platform === p ? "on" : ""}>{p === "youtube" ? "YouTube" : "Instagram"}</button>)}</div>
+          <span className="text-[12px] text-dim">For bare handles. Links, and yt: or ig: in front, override it.</span>
         </div>
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={8} className="input-flat font-mono text-[13px]" placeholder={"@mkbhd\nhttps://www.youtube.com/@mrbeast\nig:gymshark\ninstagram.com/nike"} />
         <div className="mt-3 flex items-center gap-3">
@@ -70,12 +70,12 @@ export function BatchRunner() {
                 <div className="pw-line" style={{ gridTemplateColumns: "minmax(180px,1.4fr) 1fr 120px 90px" }}>
                   <div className="min-w-0"><span className="font-sans text-[15px] font-semibold tracking-tight">@{r.handle}</span><div className="num text-[10.5px] text-dim">{r.platform === "youtube" ? "YouTube" : "Instagram"}</div></div>
                   <div className="num text-[12px] text-muted">{r.status === "done" ? (r.brands != null ? `${r.brands} deals found` : "printed") : r.status === "no_credits" ? "daily limit, try tomorrow" : r.status === "failed" ? "failed" : r.status === "rate_limited" ? (readyMins ? `platform limit · resumes in ${readyMins} min` : "waiting on platform") : r.status === "running" ? "printing…" : "queued"}</div>
-                  <div className="num text-[12px]">{r.status === "done" ? <Link href={`/c/${r.platform}/${r.handle}`} className="text-accent hover:underline">open print →</Link> : r.status === "no_credits" ? <Link href="/pricing" className="text-accent hover:underline">upgrade</Link> : <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />}</div>
+                  <div className="num text-[12px]">{r.status === "done" ? <Link href={`/c/${r.platform}/${r.handle}`} className="text-accent hover:underline">Open print →</Link> : r.status === "no_credits" ? <Link href="/pricing" className="text-accent hover:underline">Upgrade</Link> : <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />}</div>
                   <div />
                 </div>
               </div>
             ))}
-            <div className="pw-foot"><span>{done} of {rows.length} printed</span><span><Link href="/brands?scope=mine" className="hover:text-accent">see every brand across your prints →</Link></span></div>
+            <div className="pw-foot"><span>{done} of {rows.length} printed</span><span><Link href="/brands?scope=mine" className="hover:text-accent">See every brand across your prints →</Link></span></div>
             <div className="rc-tear" />
           </div>
         </div>

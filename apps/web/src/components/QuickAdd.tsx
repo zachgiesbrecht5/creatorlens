@@ -22,13 +22,13 @@ export function QuickAdd() {
     router.refresh();
   }
   return (
-    <div className="rounded-lg border border-line bg-surface2/60 p-4">
+    <div className="rounded-2xl bg-surface2/70 p-4">
       <div className="label mb-2">Quick add</div>
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex rounded-md bg-surface p-0.5 font-mono text-[12px] shadow-card">
-          {(["instagram", "youtube"] as const).map((p) => <button key={p} type="button" onClick={() => setPlatform(p)} className={`rounded px-3 py-1.5 ${platform === p ? "bg-fg text-white" : "text-muted hover:text-fg"}`}>{p === "youtube" ? "YouTube" : "Instagram"}</button>)}
+        <div className="seg seg-lg">
+          {(["instagram", "youtube"] as const).map((p) => <button key={p} type="button" onClick={() => setPlatform(p)} className={platform === p ? "on" : ""}>{p === "youtube" ? "YouTube" : "Instagram"}</button>)}
         </div>
-        <input value={handle} onChange={(e) => setHandle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handle.trim() && add()} placeholder={platform === "youtube" ? "@channel" : "@username"} className="input-flat !w-60 font-mono" />
+        <input value={handle} onChange={(e) => setHandle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handle.trim() && add()} placeholder={platform === "youtube" ? "@channel" : "@username"} className="input-flat !w-60 max-w-full font-mono" />
         <button type="button" onClick={add} disabled={busy || !handle.trim()} className="btn-dark">{busy ? "Looking up…" : "Look up and add"}</button>
         <span className="text-[12px] text-muted">Name, size, photo and bio fill in from the platform. Add the pitch angle after.</span>
       </div>

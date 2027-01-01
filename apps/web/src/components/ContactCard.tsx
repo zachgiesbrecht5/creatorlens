@@ -26,7 +26,7 @@ export function ContactCard({ brandId, brand, creator, roster, info, expanded, o
   const [result, setResult] = useState<{ ok: boolean; msg: string; link?: string } | null>(null);
   const [manual, setManual] = useState("");
 
-  if (!info) return <button className="num text-[11px] text-dim hover:text-accent" onClick={onLoad}>hover for contact</button>;
+  if (!info) return <button className="num text-[11px] text-dim hover:text-accent" onClick={onLoad}>Hover for contact</button>;
   if (info === "loading") return <div className="num flex items-center gap-2 text-[11px] text-dim"><span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-accent" /> finding contact…</div>;
 
   const contact = info.contacts.find((c) => c.id === picked) || info.contacts[0];
@@ -60,7 +60,7 @@ export function ContactCard({ brandId, brand, creator, roster, info, expanded, o
       )}
       {contact ? (
         <div className="flex flex-wrap items-baseline gap-x-2">
-          {expanded && contact.email?.startsWith("no-email:") && <input className="input-flat order-last !w-48 !py-1" placeholder="paste their email" value={manual} onChange={(e) => setManual(e.target.value)} />}
+          {expanded && contact.email?.startsWith("no-email:") && <input className="input-flat order-last !w-48 !py-1" placeholder="Paste their email" value={manual} onChange={(e) => setManual(e.target.value)} />}
           <span className="font-medium">{contact.name || "Partnerships"}</span>
           {contact.title && <span className="text-muted">{contact.title}</span>}
           {info.locked ? (
@@ -71,10 +71,10 @@ export function ContactCard({ brandId, brand, creator, roster, info, expanded, o
             <span className="num text-[12px] text-dim">no verified email; reach them via the source</span>
           )}
           {contact.verified && <span className="font-mono text-[10px] text-ok" title="Verified deliverable">✓</span>}
-          {contact.source === "apollo" && contact.source_url && <a href={contact.source_url} target="_blank" rel="noreferrer" className="font-mono text-[10px] text-dim hover:text-accent">linkedin ↗</a>}
+          {contact.source === "apollo" && contact.source_url && <a href={contact.source_url} target="_blank" rel="noreferrer" className="font-mono text-[10px] text-dim hover:text-accent">LinkedIn ↗</a>}
           {contact.source === "agent" && (
             <span className="font-mono text-[10px] text-dim" title={`Found by research${contact.confidence != null ? `, confidence ${Math.round(contact.confidence * 100)}%` : ""}`}>
-              {contact.verified ? "researched" : "suggested, unverified"}{contact.source_url && <> · <a href={contact.source_url} target="_blank" rel="noreferrer" className="hover:text-accent">source ↗</a></>}
+              {contact.verified ? "researched" : "suggested, unverified"}{contact.source_url && <> · <a href={contact.source_url} target="_blank" rel="noreferrer" className="hover:text-accent">Source ↗</a></>}
             </span>
           )}
         </div>
@@ -92,13 +92,13 @@ export function ContactCard({ brandId, brand, creator, roster, info, expanded, o
               {info.research?.status === "failed" ? "Research again" : "Research this brand"}{info.research_credits != null && <span className="ml-2 font-mono text-[11px] font-normal opacity-70">{info.research_credits} left</span>}
             </button>
           )}
-          {expanded && <input className="input-flat !w-48 !py-1" placeholder="paste an email" value={manual} onChange={(e) => setManual(e.target.value)} />}
+          {expanded && <input className="input-flat !w-48 !py-1" placeholder="Paste an email" value={manual} onChange={(e) => setManual(e.target.value)} />}
         </div>
       )}
       {info.research?.status === "done" && (info.research.summary || info.research.agency) && (
         <div className="mt-2 rounded-md border border-line bg-surface2/60 px-3 py-2 text-[12px] leading-relaxed text-muted">
           {info.research.summary}
-          {info.research.agency && <> Creator work appears to run through <b className="text-fg">{info.research.agency}</b>{info.research.agency_url && <> (<a href={info.research.agency_url} target="_blank" rel="noreferrer" className="hover:text-accent">site ↗</a>)</>}.</>}
+          {info.research.agency && <> Creator work appears to run through <b className="text-fg">{info.research.agency}</b>{info.research.agency_url && <> (<a href={info.research.agency_url} target="_blank" rel="noreferrer" className="hover:text-accent">Site ↗</a>)</>}.</>}
           {info.research.parent_company && <span className="num ml-1 text-[10px] text-dim">· parent: {info.research.parent_company}</span>}
         </div>
       )}
@@ -125,7 +125,7 @@ export function ContactCard({ brandId, brand, creator, roster, info, expanded, o
           </button>
           {result && (
             <span className={`font-mono text-[11px] ${result.ok ? "text-ok" : "text-bad"}`}>
-              {result.msg} {result.link && <a className="underline" href={result.link} target="_blank" rel="noreferrer">open</a>}
+              {result.msg} {result.link && <a className="underline" href={result.link} target="_blank" rel="noreferrer">Open</a>}
             </span>
           )}
         </div>

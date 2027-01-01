@@ -40,31 +40,31 @@ export default async function Creators() {
   const admin = supabaseAdmin();
   const { data: roster } = await admin.from("roster_creators").select("*").eq("user_id", profile.id).order("name");
   return (
-    <div className="mx-auto max-w-3xl">
+    <div>
       <div className="mb-6">
-        <div className="label mb-1.5">Roster</div>
-        <h1 className="h2">My creators</h1>
+        <h1 className="h2">My <em>creators</em></h1>
         <p className="mt-1 text-sm text-muted">The creators you represent. Every pitch Sponsorprint writes is for one of them; the creator you scan on a brand wall is only the proof that the brand books this kind of talent. <Link href="/start" className="text-accent hover:underline">Find each creator&apos;s neighborhood →</Link></p>
       </div>
       <div className="card p-6" id="roster">
           {roster?.length ? (
-            <div className="mt-4 divide-y divide-line">
+            <div className="roster">
               {roster.map((r) => (
-                <div key={r.id} className="flex items-start gap-3 py-3">
-                  <div className="flex-1">
-                    <div className="text-sm font-medium"><Link href={`/creators/${r.id}`} className="hover:text-accent">{r.name}</Link> {r.handle && <span className="font-mono text-[11px] text-muted">@{r.handle}</span>} {r.platform && r.platform !== "multi" && <span className="pill ml-1">{r.platform}</span>}</div>
+                <div key={r.id} className="flex items-start gap-3.5 py-4">
+                  {(r as any).avatar_url ? <img src={(r as any).avatar_url} alt="" className="h-11 w-11 flex-none rounded-full object-cover" /> : <span className="face-blank h-11 w-11 !text-[13px]">{String(r.name).split(/\s+/).map((w: string) => w[0]).join("").slice(0, 2)}</span>}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[14.5px] font-semibold tracking-tight"><Link href={`/creators/${r.id}`} className="hover:text-accent">{r.name}</Link> {r.handle && <span className="text-[12.5px] font-normal text-muted">@{r.handle}</span>} {r.platform && r.platform !== "multi" && <span className="pill ml-1">{r.platform}</span>}</div>
                     <div className="mt-0.5 text-xs text-muted">{[r.followers ? `${Intl.NumberFormat().format(r.followers)} followers` : null, r.niche].filter(Boolean).join(" · ")}</div>
                     {r.pitch_angle && <div className="mt-1 text-xs leading-relaxed text-dim">{r.pitch_angle}</div>}
-                    <div className="mt-1.5 flex items-center gap-2 text-[11px] text-muted"><span className="num">based in</span><LocationField id={r.id} initial={(r as any).location || null} /></div>
+                    <div className="mt-1.5 flex items-center gap-2 text-[11px] text-muted"><span className="whitespace-nowrap">Based in</span><LocationField id={r.id} initial={(r as any).location || null} /></div>
                   </div>
-                  <form action={removeRoster}><input type="hidden" name="id" value={r.id} /><button className="font-mono text-[11px] text-dim hover:text-bad">remove</button></form>
+                  <form action={removeRoster}><input type="hidden" name="id" value={r.id} /><button className="text-[12px] text-dim hover:text-bad">Remove</button></form>
                 </div>
               ))}
             </div>
-          ) : <p className="mt-4 font-mono text-[11px] text-warn">No creators yet. Add one below to unlock pitch drafts.</p>}
+          ) : <p className="text-[13px] text-warn">No creators yet. Add one below to unlock pitch drafts.</p>}
           <div className="mt-5 border-t border-line pt-5"><QuickAdd /></div>
           <details className="mt-4 group">
-            <summary className="cursor-pointer font-mono text-[11px] text-muted hover:text-fg">or add manually (multi-platform, or a creator we can't look up)</summary>
+            <summary className="cursor-pointer text-[12.5px] text-muted hover:text-fg">Or add one by hand (multi-platform, or a creator we can't look up)</summary>
           <form action={addRoster} className="mt-3 grid gap-3 md:grid-cols-2">
             <input name="name" required className="input-flat" placeholder="Name (e.g. Andy Yen)" />
             <input name="handle" className="input-flat" placeholder="Primary handle (e.g. andyyyen)" />

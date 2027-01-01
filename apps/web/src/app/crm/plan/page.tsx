@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { crmUser, loadCrm, loadBooked, bookedMonthOf, usdCad, inBoth } from "@/lib/crm";
-import { money, monthName } from "@/lib/crm-format";
+import { crmUser, loadCrm, loadBooked, bookedMonthOf, bookedDay, usdCad, inBoth } from "@/lib/crm";
+import { WHITE, money, moneyShort, monthName } from "@/lib/crm-format";
 import { CrmTop, Face } from "@/components/crm/bits";
 import { Scorecard } from "@/components/crm/Scorecard";
+import { Arc, Key } from "@/components/crm/Pearls";
+import { GoalBeads } from "@/components/crm/GoalBeads";
 import { QuietPick } from "@/components/crm/PlanEdit";
 import { Booked } from "@/components/crm/Standings";
 import { DAY_FOCUS, DAY_PLAN, WEEK_GOALS, type Review } from "@/lib/crm-plan";
@@ -16,16 +18,13 @@ const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const clockText = (t: string) => { const h = Number(t.slice(0, 2)), m = t.slice(3, 5); return `${((h + 11) % 12) + 1}:${m}`; };
 
-/** A target and how far along it is: one number, one bar. */
-function Goal({ label, got, of, note }: { label: string; got: number; of: number; note?: string }) {
+/** A target and how far along it is: one arc, one number. */
+function Goal({ label, got, of }: { label: string; got: number; of: number }) {
   const p = pct(got, of);
   return (
-    <div className="goal" data-hit={p >= 100 ? "" : undefined}>
-      <span className="goal-l">{label}</span>
-      <b className="num">{money(got)}</b>
-      <span className="goal-of">of {money(of)}</span>
-      <div className="progress" role="img" aria-label={`${p}% of ${money(of)}`}><i style={{ width: `${Math.min(100, p)}%` }} /></div>
-      {note && <span className="goal-note">{note}</span>}
+    <div className="goal goal-arc" data-hit={p >= 100 ? "" : undefined}>
+      <Arc share={got / Math.max(1, of)} label={`${p}% of ${money(of)}`}>{p}%</Arc>
+      <div><span className="goal-l">{label}</span><b className="num">{money(got)}</b><span className="goal-of">of {money(of)}</span></div>
     </div>
   );
 }
@@ -59,27 +58,34 @@ export default async function PlanPage() {
   // the month's bookings, company-wide, so everyone on the team sees what's coming in
   const monthLines = booked.filter((b) => bookedMonthOf(b, me) === month).sort((a, b) => (b.rate || 0) - (a.rate || 0))
     .map((b) => ({ id: b.id, what: `${b.brand} x ${b.creatorFirst}`, amount: money(b.rate, b.currency), href: b.mine ? `/crm?deal=${b.id}` : null }));
+  // the year so far, a pearl at a time, oldest first
+  const pearl = new Map(data.people.map((p) => [p.id, p.c])); const inYear = n.started ? booked.filter((b) => (bookedMonthOf(b, me) || "").startsWith(String(plan.year))) : [];
+  const yearDeals = inYear.slice().sort((a, b) => String(bookedDay(a, me) || `${bookedMonthOf(a, me)}-28`).localeCompare(String(bookedDay(b, me) || `${bookedMonthOf(b, me)}-28`)))
+    .map((b) => ({ id: b.id, usd: inBoth([{ amount: b.rate, currency: b.currency }], fx).usd, c: pearl.get(b.ownerId || "") ?? WHITE, what: `${b.brand} x ${b.creatorFirst}${b.rate ? `, ${money(b.rate, b.currency)}` : ""}` })).filter((d) => d.usd > 0);
+  const yearBy = data.people.map((p) => ({ name: p.first, c: p.c, n: inYear.filter((b) => b.ownerId === p.id).length })).filter((p) => p.n);
   const bridgeTop = Math.max(...plan.bridge.map((b) => b.usd), 1);
 
   return (
     <>
-      <CrmTop tab="plan" status={data.status} />
+      <CrmTop tab="plan" status={data.status} title={<>The {plan.year} <em>plan</em></>} />
 
-      <div className="plan-head">
-        <div>
-          <h1>{money(t)} in {plan.year}</h1>
-          <p className="lb-sub">
+      <section className="sec year-goal">
+        <GoalBeads text={moneyShort(t).replace(".0", "")} target={t} deals={yearDeals} />
+        <div className="year-say">
+          <b className="num">{money(n.year)}</b>
+          <p>{n.started ? `booked, ${pct(n.year, t)}% of the way` : "The year starts January 1"}</p>
+          <p className="year-pace" data-tone={!n.started || !yearDeals.length ? undefined : behind > 0 ? "behind" : "ahead"}>
             {n.started
-              ? behind > 0 ? `${money(behind)} behind pace` : `On pace, ${money(-behind)} ahead`
+              ? !yearDeals.length ? "Every pearl is waiting for its deal." : behind > 0 ? `${money(behind)} behind pace` : `${money(-behind)} ahead of pace`
               : `Booking at ${money(n.runRate)} a year${formerShare > 0 ? `, ${money(n.runRateRoster)} from today's roster` : ""}. ${gap ? `${money(gap)} more a month gets there.` : "That gets there."}`}
           </p>
+          <Key people={yearBy} />
         </div>
-      </div>
+      </section>
       <div className="goals">
         <Goal label="This week" got={n.week} of={weekT} />
         <Goal label={monthName(me.today, true)} got={n.month} of={monthT} />
         <Goal label={`${quarterLabel(month)} ${month.slice(0, 4)}`} got={n.quarter} of={quarterT} />
-        <Goal label={n.started ? `${plan.year} so far` : `${plan.year}`} got={n.year} of={t} note={n.started ? undefined : "Starts January 1"} />
       </div>
       <div className="plan-booked"><Booked title={`All ${monthLines.length} booked in ${monthName(me.today, true)}`} lines={monthLines} /></div>
 
@@ -92,9 +98,9 @@ export default async function PlanPage() {
           <Scorecard days={scores.days} today={me.today} />
         </section>
 
-        <aside className="side plan-side">
+        <aside className="sec plan-side">
           <div>
-            <h2>The day</h2>
+            <div className="sec-head"><h2>The day</h2></div>
             <ol className="dayplan">
               {DAY_PLAN.map((b) => (
                 <li key={b.from} data-now={b === now ? "" : undefined} data-sell={"sell" in b && b.sell ? "" : undefined}>
@@ -102,13 +108,14 @@ export default async function PlanPage() {
                 </li>
               ))}
             </ol>
-            <p className="foot">Blue blocks are new business only.</p>
+            <p className="foot">Rose blocks are new business only.</p>
           </div>
         </aside>
       </div>
 
       <section className="sec">
         <div className="sec-head"><h2>This week</h2><span className="count">What Friday's review looks at</span></div>
+        <div className="wk-pair">
         <table className="mtable wk">
           <thead><tr><th scope="col"><span className="sr-only">Measure</span></th><th scope="col">Now</th><th scope="col">Target</th><th scope="col"><span className="sr-only">Share</span></th></tr></thead>
           <tbody>
@@ -125,6 +132,7 @@ export default async function PlanPage() {
             ))}
           </tbody>
         </table>
+        </div>
         <p className="foot">Bookings count from the Brand Deal Tracker or the contract's signing date. Pipeline is deals in negotiation that moved in the last 45 days. Activity comes from the scorecards.</p>
       </section>
 

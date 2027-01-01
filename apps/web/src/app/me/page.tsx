@@ -88,8 +88,8 @@ export default async function CreatorHome({ searchParams }: { searchParams: Prom
   // the lane feed: thumbnails + hooks, source-tagged
 
   return (
-    <div className="mx-auto max-w-6xl">
-      {preview && <div className="mb-4 flex items-center justify-between rounded-lg border border-warn/40 bg-warn/10 px-4 py-2 text-[12.5px]"><span>Previewing as <b>{r.name}</b>. Nothing here is visible to them until their portal is on.</span><a href="/api/portal/preview?clear=1" className="num text-[11px] text-accent hover:underline">end preview</a></div>}
+    <div>
+      {preview && <div className="mb-4 flex items-center justify-between rounded-lg border border-warn/40 bg-warn/10 px-4 py-2 text-[12.5px]"><span>Previewing as <b>{r.name}</b>. Nothing here is visible to them until their portal is on.</span><a href="/api/portal/preview?clear=1" className="num text-[11px] text-accent hover:underline">End preview</a></div>}
 
       {/* the creator's own Instagram connection, when they have a login of their own (preview shows the manager's) */}
       {r.creator_user_id && !preview && <IgConnectCard userId={r.creator_user_id} next="/me" who="creator" status={sp.ig} />}
@@ -97,11 +97,11 @@ export default async function CreatorHome({ searchParams }: { searchParams: Prom
       {/* hero */}
       <section className="hero-card">
         <div className="flex flex-wrap items-center gap-5">
-          {avatar ? <img src={avatar} alt="" className="h-20 w-20 rounded-full object-cover ring-4 ring-white/10" /> : <span className="inline-block h-20 w-20 rounded-full bg-white/10" />}
+          {avatar ? <img src={avatar} alt="" className="h-20 w-20 rounded-full object-cover ring-4 ring-white" /> : <span className="face-blank h-20 w-20 !text-[22px]">{String(r.name).split(/\s+/).map((w) => w[0]).join("").slice(0, 2)}</span>}
           <div className="min-w-0 flex-1">
-            <div className="num text-[11px] tracking-[0.2em] text-white/50">ROOTFOR · {platform === "youtube" ? "YOUTUBE" : "INSTAGRAM"}{lane ? ` · ${lane.toUpperCase()}` : ""}</div>
-            <h1 className="mt-1 text-[30px] font-bold leading-tight tracking-tight text-white">{r.name}</h1>
-            <div className="num mt-1 text-[12px] text-white/60">@{String(r.handle || "").replace(/^@/, "")}{(r as any).refreshed_at ? ` · profile as of ${new Date((r as any).refreshed_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}</div>
+            <h1 className="h2">{first}{r.name.includes(" ") && <> <em>{r.name.slice(r.name.indexOf(" ") + 1)}</em></>}</h1>
+            <div className="mt-1 text-[13px] text-muted">@{String(r.handle || "").replace(/^@/, "")} · {platform === "youtube" ? "YouTube" : "Instagram"}{lane ? ` · ${lane}` : ""}{(r as any).refreshed_at ? ` · profile as of ${new Date((r as any).refreshed_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}</div>
+            <div className="mt-0.5 text-[13px] text-muted">With Rootfor</div>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Stat href="/me/followers" spark={[...(snaps || [])].reverse().filter((x) => x.followers).map((x) => Number(x.followers))} label={platform === "youtube" ? "subscribers" : "followers"} value={fmtK(me?.followers || r.followers)} sub={g30 != null ? `${g30 >= 0 ? "+" : ""}${g30.toFixed(1)}% in 30d` : g14 != null ? `${g14 >= 0 ? "+" : ""}${g14.toFixed(1)}% in 14d` : "tracking from today"} good={(g30 ?? g14 ?? 0) >= 0} />
@@ -116,7 +116,7 @@ export default async function CreatorHome({ searchParams }: { searchParams: Prom
             </>}
           </div>
         </div>
-        {(r as any).thesis && <div className="mt-5 border-t border-white/10 pt-4 text-[14px] leading-relaxed text-white/85"><span className="num mr-2 text-[10.5px] tracking-[0.15em] text-white/50">WHERE WE'RE TAKING THIS</span>{(r as any).thesis}</div>}
+        {(r as any).thesis && <div className="mt-5 border-t border-line pt-4 text-[14px] leading-relaxed"><span className="label mr-2">Where we're taking this</span>{(r as any).thesis}</div>}
       </section>
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -125,33 +125,33 @@ export default async function CreatorHome({ searchParams }: { searchParams: Prom
         <div className="num text-[11px] text-dim">their top posts, what they said first, who paid them · joins your lane</div>
       </div>
       {move && (
-        <Link href={move.href} className="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-xl border border-line bg-surface px-5 py-3.5 hover:border-accent" style={{ borderLeft: "4px solid #2f5bff" }}>
-          <span className="num text-[10px] uppercase tracking-[0.15em] text-accent">Your move this week</span>
+        <Link href={move.href} className="card mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1 !bg-[#fff3f8] px-5 py-3.5 hover:!border-blush">
+          <span className="label !text-accent">Your move this week</span>
           <span className="text-[15px] font-semibold tracking-tight">{move.text}</span>
           <span className="text-[12.5px] text-muted">{move.why}</span>
         </Link>
       )}
       {convo.length > 0 && (
-        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-ok/30 bg-okSoft/40 px-5 py-3">
-          <span className="num mr-1 text-[10px] uppercase tracking-[0.15em] text-ok">Brands circling you</span>
+        <div className="card mt-3 flex flex-wrap items-center gap-2 px-5 py-3">
+          <span className="label mr-1 !text-ok">Brands circling you</span>
           {convo.slice(0, 8).map((p) => <Link key={p.brand} href="/me/pitched" className="rounded-full border border-ok/40 bg-surface px-3 py-1 text-[13px] font-medium hover:border-ok">{p.brand}<span className="num ml-1.5 text-[10px] font-normal text-muted">{p.status}</span></Link>)}
           {convo.length > 8 && <Link href="/me/pitched" className="num text-[11px] text-muted hover:text-accent">+{convo.length - 8} more</Link>}
           <span className="num ml-auto text-[11px] text-muted">replied to your team · content that fits them this month moves the deal</span>
         </div>
       )}
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-[1.55fr_1fr]">
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[1.55fr_1fr]">
         <div className="space-y-6">
           {/* your best */}
           {hasOwned ? (
             <section>
-              <div className="mb-3 flex flex-wrap items-end justify-between gap-3"><div><div className="label">Your best{bestDays ? ` · last ${bestDays} days` : " right now"} · by shares and saves</div><h2 className="h2">What's carrying your numbers</h2><p className="mt-1 text-[13px] text-muted">Read from your own account. Shares and saves are what the algorithm pays for; these are your posts that earned the most of both.</p></div><div className="flex items-center gap-3"><WindowPicker /><Link href={`/c/${platform}/${String(r.handle || "").replace(/^@/, "")}`} className="num text-[11px] text-accent hover:underline">full print →</Link></div></div>
+              <div className="mb-3 flex flex-wrap items-end justify-between gap-3"><div><div className="label">Your best{bestDays ? ` · last ${bestDays} days` : " right now"} · by shares and saves</div><h2 className="h2">What's carrying your numbers</h2><p className="mt-1 text-[13px] text-muted">Read from your own account. Shares and saves are what the algorithm pays for; these are your posts that earned the most of both.</p></div><div className="flex items-center gap-3"><WindowPicker /><Link href={`/c/${platform}/${String(r.handle || "").replace(/^@/, "")}`} className="num text-[11px] text-accent hover:underline">Full print →</Link></div></div>
               {!ownBest.length && <div className="card p-5 text-[13px] text-muted">Nothing posted in the last {bestDays} days yet.</div>}
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{ownBest.map((o) => { const h = hookFor(o.permalink, o.caption); return (
+              <div className="tiles">{ownBest.map((o) => { const h = hookFor(o.permalink, o.caption); return (
                 <a key={o.media_id} href={o.permalink} target="_blank" rel="noreferrer" className="post-card">
                   {h.thumb ? <img src={`data:image/jpeg;base64,${h.thumb}`} alt="" className="post-thumb" /> : <div className="post-thumb bg-surface2" />}
                   <div className="p-3">
-                    <div className="grid grid-cols-3 gap-1 text-center"><div><div className="num text-[14px] font-bold">{fmtK(o.shares)}</div><div className="num text-[9px] uppercase tracking-wide text-muted">shares</div></div><div><div className="num text-[14px] font-bold">{fmtK(o.saves)}</div><div className="num text-[9px] uppercase tracking-wide text-muted">saves</div></div><div><div className="num text-[14px] font-bold">{fmtK(o.reach)}</div><div className="num text-[9px] uppercase tracking-wide text-muted">reach</div></div></div>
+                    <div className="grid grid-cols-3 gap-1 text-center"><div><div className="num text-[14px] font-bold">{fmtK(o.shares)}</div><div className="text-[11px] text-muted">shares</div></div><div><div className="num text-[14px] font-bold">{fmtK(o.saves)}</div><div className="text-[11px] text-muted">saves</div></div><div><div className="num text-[14px] font-bold">{fmtK(o.reach)}</div><div className="text-[11px] text-muted">reach</div></div></div>
                     <div className="mt-2 line-clamp-2 text-[12.5px] font-medium leading-snug">"{h.line}"</div>
                     <div className="mt-1.5 flex items-center gap-1.5"><span className="pill-src">{SRC[h.src]}</span><span className="num text-[10px] text-muted">{d(o.posted_at)}{medShares ? ` · ${((o.shares || 0) / Math.max(medShares, 1)).toFixed(1)}x your median shares` : ""}</span></div>
                   </div>
@@ -159,15 +159,15 @@ export default async function CreatorHome({ searchParams }: { searchParams: Prom
             </section>
           ) : (perf?.top?.length > 0) && (
             <section>
-              <div className="mb-3 flex flex-wrap items-end justify-between gap-3"><div><div className="label">Your best{bestDays ? ` · last ${bestDays} days` : " right now"}</div><h2 className="h2">What's carrying your numbers</h2></div><div className="flex items-center gap-3"><WindowPicker /><Link href={`/c/${platform}/${String(r.handle || "").replace(/^@/, "")}`} className="num text-[11px] text-accent hover:underline">full print →</Link></div></div>
-              {own.length ? <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{own.map((t: any, i: number) => <PostCard key={t.url} t={t} median={perf.median} label={perf.metric_label} rank={(perf.top as any[]).indexOf(t) + 1} items={perf.items} />)}</div>
+              <div className="mb-3 flex flex-wrap items-end justify-between gap-3"><div><div className="label">Your best{bestDays ? ` · last ${bestDays} days` : " right now"}</div><h2 className="h2">What's carrying your numbers</h2></div><div className="flex items-center gap-3"><WindowPicker /><Link href={`/c/${platform}/${String(r.handle || "").replace(/^@/, "")}`} className="num text-[11px] text-accent hover:underline">Full print →</Link></div></div>
+              {own.length ? <div className="tiles">{own.map((t: any, i: number) => <PostCard key={t.url} t={t} median={perf.median} label={perf.metric_label} rank={(perf.top as any[]).indexOf(t) + 1} items={perf.items} />)}</div>
                 : <div className="card p-5 text-[13px] text-muted">None of your top 10 is from the last {bestDays} days. The public print keeps only the 10 best of 250; connect your Instagram and every post in the window shows here.</div>}
             </section>
           )}
 
           {/* Title Lab (YouTube creators): their titles against their own median, with the read */}
           {platform === "youtube" && me?.id && (() => { const tl: any = titleLab; const rules: string[] = tl?.reading?.rules || []; return (
-            <section className="card p-5" style={{ borderLeft: "4px solid #2f5bff" }}>
+            <section className="card p-5">
               <div className="mb-2 flex flex-wrap items-end justify-between gap-3"><div><div className="label">Your titles</div><h2 className="h2">{tl?.status === "done" ? "What your best titles have in common" : "Title Lab"}</h2></div><Link href={`/c/youtube/${String(r.handle || "").replace(/^@/, "")}/titles`} className="btn-ghost !py-1.5 !text-[12px] whitespace-nowrap">{tl?.status === "done" ? "open the lab →" : "read my titles →"}</Link></div>
               {tl?.status === "done" && tl.reading ? (<><p className="text-[13.5px] leading-relaxed">{tl.reading.summary}</p>{rules.length > 0 && <ul className="mt-2 list-disc space-y-0.5 pl-4 text-[13px]">{rules.slice(0, 3).map((x: string, i: number) => <li key={i}>{x}</li>)}</ul>}</>)
                 : <p className="text-[13px] text-muted">Every title you&apos;ve posted, scored against your own median, the patterns that travel for you, and a place to test the next title before you publish.</p>}
@@ -175,7 +175,7 @@ export default async function CreatorHome({ searchParams }: { searchParams: Prom
 
           {/* lane feed */}
           <section>
-            <div className="mb-3 flex items-end justify-between gap-4"><div><div className="label">Your lane · what to do with it</div><h2 className="h2">What {digest.creators.length} creator{digest.creators.length === 1 ? "" : "s"} like you are being rewarded for</h2><p className="mt-1 text-[13px] text-muted">Counted from the people you and your team follow, each post against its own creator's median. First the direction, then the proof.</p></div><div className="flex gap-2"><Link href="/me/feed" className="btn-ghost !py-1.5 !text-[12px] whitespace-nowrap">swipe the feed</Link><Link href="/me/watchlist" className="btn-ghost !py-1.5 !text-[12px] whitespace-nowrap">your lane →</Link></div></div>
+            <div className="mb-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-2.5"><div><div className="label">Your lane · what to do with it</div><h2 className="h2">What {digest.creators.length} creator{digest.creators.length === 1 ? "" : "s"} like you are being rewarded for</h2><p className="mt-1 text-[13px] text-muted">Counted from the people you and your team follow, each post against its own creator's median. First the direction, then the proof.</p></div><div className="flex gap-2"><Link href="/me/feed" className="btn-ghost !py-1.5 !text-[12px] whitespace-nowrap">Swipe the feed</Link><Link href="/me/watchlist" className="btn-ghost !py-1.5 !text-[12px] whitespace-nowrap">Your lane →</Link></div></div>
             <LaneBrief brief={brief} first={first} laneSize={digest.creators.length} />
             <div className="mt-6"><LaneCards all={laneAll} talking={laneTalking} printHref fit={band} limit={8} title="The proof · last 60 days" /></div>
             <LaneHooks openers={digest.openers} note={digest.note} />
@@ -186,14 +186,14 @@ export default async function CreatorHome({ searchParams }: { searchParams: Prom
           <section>
             <div className="mb-3"><div className="label">Worth testing</div><h2 className="h2">Ideas, not instructions</h2><p className="mt-1 text-[13px] text-muted">Each one comes with the reason behind it. You decide what to make.</p></div>
             {!ideas?.length ? <div className="card p-5 text-[13.5px] text-muted">New ideas from your manager land here, tied to what the lane is doing.</div> : (
-              <div className="grid gap-3 sm:grid-cols-2">{ideas.map((e) => <div key={e.id} className="card p-4" style={{ borderTop: "3px solid #E85D9B" }}><div className="text-[14px] font-semibold leading-snug">{e.idea}</div>{e.hook && <div className="mt-1 text-[13px]">hook: "{e.hook}"</div>}{e.why && <div className="mt-1.5 text-[12.5px] text-muted">why: {e.why}</div>}{e.status === "testing" && <span className="pill mt-2 !bg-accent/10 !text-accent">you're testing this</span>}</div>)}</div>
+              <div className="grid gap-3 sm:grid-cols-2">{ideas.map((e) => <div key={e.id} className="card p-4"><div className="text-[14px] font-semibold leading-snug">{e.idea}</div>{e.hook && <div className="mt-1 text-[13px]">hook: "{e.hook}"</div>}{e.why && <div className="mt-1.5 text-[12.5px] text-muted">why: {e.why}</div>}{e.status === "testing" && <span className="pill mt-2 !bg-accent/10 !text-accent">you're testing this</span>}</div>)}</div>
             )}
           </section>
 
           {pulse && pulse.sections.length > 0 && (
-            <section className="card p-5" style={{ borderLeft: "4px solid #2E1B5B" }}>
+            <section className="card p-5">
               <div className="mb-3 flex items-baseline justify-between"><div className="label">{lastPulse!.kind === "weekly" ? "Last week's pulse" : "Last month's update"}</div><div className="num text-[11px] text-muted">{d(lastPulse!.sent_at)}</div></div>
-              <div className="grid gap-4 md:grid-cols-2">{pulse.sections.map((sct) => <div key={sct.title}><div className="num mb-1 text-[10.5px] tracking-[0.15em]" style={{ color: sct.title === "WORTH TESTING" ? "#E85D9B" : sct.title === "COMING UP" ? "#007D2A" : "#2E1B5B" }}>{sct.title}</div><div className="space-y-1 text-[13px] leading-relaxed">{sct.lines.filter((l) => l.trim()).map((l, i) => <div key={i}>{l.trim().replace(/^[-•·*]\s+/, "· ")}</div>)}</div></div>)}</div>
+              <div className="grid gap-4 md:grid-cols-2">{pulse.sections.map((sct) => <div key={sct.title}><div className="label mb-1">{sct.title.charAt(0) + sct.title.slice(1).toLowerCase()}</div><div className="space-y-1 text-[13px] leading-relaxed">{sct.lines.filter((l) => l.trim()).map((l, i) => <div key={i}>{l.trim().replace(/^[-•·*]\s+/, "· ")}</div>)}</div></div>)}</div>
             </section>
           )}
         </div>
@@ -201,9 +201,9 @@ export default async function CreatorHome({ searchParams }: { searchParams: Prom
         {/* rail */}
         <aside className="space-y-4">
           <section className="card p-5">
-            <div className="mb-3 flex items-baseline justify-between"><div className="label">Projects</div><Link href="/me/projects" className="num text-[11px] text-accent hover:underline">all →</Link></div>
+            <div className="mb-3 flex items-baseline justify-between"><div className="label">Projects</div><Link href="/me/projects" className="num text-[11px] text-accent hover:underline">All →</Link></div>
             {!live.length ? <p className="text-[13px] text-muted">Nothing live right now.</p> : <div className="divide-y divide-line">{live.slice(0, 6).map((p) => <div key={p.id} className="flex items-center justify-between gap-3 py-2"><div className="min-w-0"><div className="truncate text-[13.5px] font-medium">{p.brand}</div><div className="num text-[10.5px] text-muted">{p.deliverables ? p.deliverables.slice(0, 40) : ""}{p.due_at ? ` · due ${d(p.due_at)}` : ""}</div></div><span className={`pill-status ps-${p.status}`}>{STATUS[p.status] || p.status}</span></div>)}</div>}
-            <div className="num mt-3 grid grid-cols-2 gap-2 border-t border-line pt-3 text-[11px]"><div><div className="text-muted">pending payouts</div><div className="text-[15px] font-semibold text-fg">{money(pending)}</div></div><div><div className="text-muted">paid this month</div><div className="text-[15px] font-semibold text-ok">{money(paidThisMonth)}</div></div></div>
+            <div className="num mt-3 grid grid-cols-2 gap-2 border-t border-line pt-3 text-[11px]"><div><div className="text-muted">Pending payouts</div><div className="text-[15px] font-semibold text-fg">{money(pending)}</div></div><div><div className="text-muted">Paid this month</div><div className="text-[15px] font-semibold text-ok">{money(paidThisMonth)}</div></div></div>
           </section>
 
           <section className="card p-5">
@@ -234,11 +234,11 @@ function Mini({ values }: { values: number[] }) {
   const v = values.filter((n) => Number.isFinite(n)); if (v.length < 2) return null;
   const min = Math.min(...v), max = Math.max(...v), span = max - min || 1, w = 72, h = 22;
   const pts = v.map((n, i) => `${((i / (v.length - 1)) * w).toFixed(1)},${(h - ((n - min) / span) * (h - 2) - 1).toFixed(1)}`).join(" ");
-  return <svg viewBox={`0 0 ${w} ${h}`} width={w} height={h} className="absolute right-3 top-8 opacity-80" aria-hidden><polyline points={pts} fill="none" stroke="#6ee7b7" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" /></svg>;
+  return <svg viewBox={`0 0 ${w} ${h}`} width={w} height={h} className="absolute right-3 top-8 opacity-80" aria-hidden><polyline points={pts} fill="none" stroke="var(--rose)" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" /></svg>;
 }
 function Stat({ label, value, sub, good = true, href, spark }: { label: string; value: string; sub?: string; good?: boolean; href?: string; spark?: number[] }) {
-  const body = <><div className="num text-[10px] uppercase tracking-[0.12em] text-white/50">{label}{href && <span className="float-right text-white/30">→</span>}</div><div className="mt-0.5 text-[22px] font-bold leading-none text-white">{value}</div>{sub && <div className={`num mt-1 text-[10.5px] ${good ? "text-emerald-300" : "text-rose-300"}`}>{sub}</div>}{spark && <Mini values={spark} />}</>;
-  return href ? <Link href={href} className="relative block rounded-xl bg-white/[0.07] px-3.5 py-3 transition hover:bg-white/[0.13]" title="Open">{body}</Link> : <div className="relative rounded-xl bg-white/[0.07] px-3.5 py-3">{body}</div>;
+  const body = <><div className="label">{label}</div><div className="mt-1 text-[23px] font-bold leading-none tracking-[-0.04em]">{value}</div>{sub && <div className={`mt-1.5 text-[12px] ${good ? "text-muted" : "text-bad"}`}>{sub}</div>}{spark && <Mini values={spark} />}</>;
+  return href ? <Link href={href} className="relative block rounded-2xl bg-white/70 px-4 py-3 transition hover:bg-white" title="Open">{body}</Link> : <div className="relative rounded-2xl bg-white/70 px-4 py-3">{body}</div>;
 }
 function PostCard({ t, median, label, rank, items }: { t: any; median: number; label: string; rank: number; items: number }) {
   const src = t.spoken ? "spoken" : t.on_video ? "on_video" : t.on_screen ? "on_screen" : "hook";

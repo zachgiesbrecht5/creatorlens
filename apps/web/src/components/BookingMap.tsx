@@ -12,7 +12,7 @@ export type Deal = {
 };
 
 const W = 920, H = 340, PAD = { l: 56, r: 20, t: 20, b: 40 };
-const COLOR: Record<string, string> = { youtube: "#c4302b", instagram: "#b13589", tiktok: "#0b0d12" };
+const COLOR: Record<string, string> = { youtube: "#c4302b", instagram: "#b13589", tiktok: "#2b2946" };
 
 export function BookingMap({ deals, linkToPost = false }: { deals: Deal[]; linkToPost?: boolean }) {
   const [hover, setHover] = useState<number | null>(null);
@@ -57,23 +57,23 @@ export function BookingMap({ deals, linkToPost = false }: { deals: Deal[]; linkT
         <svg viewBox={`0 0 ${W} ${H}`} className="block w-full" onMouseLeave={() => setHover(null)}>
           {yTicks.map((f) => (
             <g key={f}>
-              <line x1={PAD.l} x2={W - PAD.r} y1={y(f)} y2={y(f)} stroke="#e4e6ea" strokeDasharray="2 4" />
-              <text x={PAD.l - 8} y={y(f) + 4} textAnchor="end" fontFamily="var(--font-mono), monospace" fontSize="10" fill="#8b93a1">{short(f)}</text>
+              <line x1={PAD.l} x2={W - PAD.r} y1={y(f)} y2={y(f)} stroke="var(--line-2)" strokeDasharray="2 4" />
+              <text x={PAD.l - 8} y={y(f) + 4} textAnchor="end" fontFamily="inherit" fontSize="11" fill="var(--dim)">{short(f)}</text>
             </g>
           ))}
           {xTicks.map((d) => (
             <g key={d.getTime()}>
-              <line x1={x(d.getTime())} x2={x(d.getTime())} y1={PAD.t} y2={H - PAD.b} stroke="#eef0f3" />
-              <text x={x(d.getTime()) + 4} y={H - PAD.b + 16} fontFamily="var(--font-mono), monospace" fontSize="10" fill="#8b93a1">{`Q${Math.floor(d.getMonth() / 3) + 1} ${String(d.getFullYear()).slice(2)}`}</text>
+              <line x1={x(d.getTime())} x2={x(d.getTime())} y1={PAD.t} y2={H - PAD.b} stroke="var(--line)" />
+              <text x={x(d.getTime()) + 4} y={H - PAD.b + 16} fontFamily="inherit" fontSize="11" fill="var(--dim)">{`Q${Math.floor(d.getMonth() / 3) + 1} ${String(d.getFullYear()).slice(2)}`}</text>
             </g>
           ))}
-          <text x={PAD.l - 8} y={PAD.t - 6} textAnchor="end" fontFamily="var(--font-mono), monospace" fontSize="10" fill="#8b93a1">audience</text>
+          <text x={PAD.l - 8} y={PAD.t - 6} textAnchor="end" fontFamily="inherit" fontSize="11" fill="var(--dim)">audience</text>
           {pts.map((p, i) => {
             const on = hover === i;
             return (
               <Link key={i} href={linkToPost && p.content_url ? p.content_url : `/c/${p.platform}/${p.creator.handle}`} target={linkToPost ? "_blank" : undefined}>
-                <circle cx={x(p.t)} cy={y(p.f)} r={on ? 9 : 6.5} fill={COLOR[p.platform] || "#0b0d12"} fillOpacity={p.confidence_label === "High" ? 0.85 : 0.45}
-                  stroke={p.repeat ? "#0b0d12" : "#fff"} strokeWidth={p.repeat ? 2 : 1.5} style={{ cursor: "pointer", transition: "r .12s" }}
+                <circle cx={x(p.t)} cy={y(p.f)} r={on ? 9 : 6.5} fill={COLOR[p.platform] || "#2b2946"} fillOpacity={p.confidence_label === "High" ? 0.85 : 0.45}
+                  stroke={p.repeat ? "#2b2946" : "#fff"} strokeWidth={p.repeat ? 2 : 1.5} style={{ cursor: "pointer", transition: "r .12s" }}
                   onMouseEnter={() => setHover(i)} />
               </Link>
             );

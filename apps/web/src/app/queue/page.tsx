@@ -127,7 +127,7 @@ export default async function Queue() {
         </div>
       )}
       <div className="label mb-1.5">Team</div>
-      <h1 className="h2">Scan queue</h1>
+      <h1 className="h2">Scan <em>queue</em></h1>
       <div className="mt-6 grid gap-4 md:grid-cols-2">
         <div className="card p-4">
           <div className="label">YouTube house quota today</div>
@@ -161,7 +161,7 @@ export default async function Queue() {
                 <td className="num">{j.quota_units ?? ""}</td>
                 <td className="num text-[11px] text-muted">{new Date(j.created_at).toLocaleString()}</td>
                 <td>{me && j.status !== "running" && (me.plan === "admin" || j.user_id === me.id) && (
-                  <form action={removeJob}><input type="hidden" name="id" value={j.id} /><button className="font-mono text-[10px] text-dim hover:text-bad" title="Remove from the queue (results stay in the pool)">remove</button></form>
+                  <form action={removeJob}><input type="hidden" name="id" value={j.id} /><button className="font-mono text-[10px] text-dim hover:text-bad" title="Remove from the queue (results stay in the pool)">Remove</button></form>
                 )}</td>
               </tr>
             ))}

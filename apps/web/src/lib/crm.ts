@@ -6,7 +6,7 @@
 import { currentAccess, supabaseAdmin } from "@/lib/supabase";
 import { dealStage, brandCore, localDate, daysBetween, paymentDue, occurrences } from "@creatorlens/engine";
 import type { DealView, PendingView, NudgeView, Person, CreatorLite, Stage } from "@/lib/crm-format";
-import { STAGE_LABEL, money, day } from "@/lib/crm-format";
+import { STAGE_LABEL, money, day, pearlFor } from "@/lib/crm-format";
 
 export type CrmUser = { id: string; name: string; email: string; orgId: string; ownerId: string; admin: boolean; settings: Record<string, any>; tz: string; today: string; mailbox: string | null };
 
@@ -66,12 +66,12 @@ export async function loadCrm(me: CrmUser): Promise<CrmData> {
   const sb = supabaseAdmin();
   const [{ data: roster }, { data: team }, { data: rows }, { data: pend }, { data: nud }] = await Promise.all([
     sb.from("roster_creators").select("id,name,handle,avatar_url,manager_id,crm_status").eq("user_id", me.ownerId).order("name"),
-    sb.from("profiles").select("id,email,full_name,avatar_url,plan,role").eq("org_id", me.orgId),
+    sb.from("profiles").select("id,email,full_name,avatar_url,plan,role").eq("org_id", me.orgId).order("created_at").order("id"),
     sb.from("projects").select(DEAL_COLS).eq("org_id", me.orgId).order("created_at", { ascending: false }).limit(3000),
     sb.from("crm_events").select("id,kind,summary,brand,roster_creator_id,owner_id,occurred_at,evidence_url,payload").eq("org_id", me.orgId).eq("status", "pending").order("occurred_at", { ascending: false }).limit(60),
     sb.from("crm_nudges").select("id,user_id,kind,title,detail,severity,project_id,roster_creator_id,snoozed_until,created_at").eq("org_id", me.orgId).eq("status", "open").order("severity", { ascending: false }).order("created_at", { ascending: false }).limit(400),
   ]);
-  const people: Person[] = (team || []).filter((p) => p.role !== "creator").map((p) => ({ id: p.id, name: p.full_name || p.email, first: first(p.full_name || p.email), admin: p.plan === "admin", avatar: p.avatar_url || null }));
+  const people: Person[] = (team || []).filter((p) => p.role !== "creator").map((p, i) => ({ id: p.id, name: p.full_name || p.email, first: first(p.full_name || p.email), admin: p.plan === "admin", avatar: p.avatar_url || null, c: pearlFor(i) }));
   const person = new Map(people.map((p) => [p.id, p]));
   const creators: CreatorLite[] = (roster || []).map((r) => ({ id: r.id, name: r.name, first: first(r.name), handle: r.handle, avatar: r.avatar_url, managerId: r.manager_id, active: r.crm_status === "active" }));
   const creator = new Map(creators.map((c) => [c.id, c]));

@@ -25,7 +25,7 @@ export function ScanList({ found, shared = false }: { found: any[]; shared?: boo
         <p className="num mt-3 text-[11.5px] text-muted">{tab === "instagram" ? "No Instagram creators confirmed for this brand yet." : "Nothing confirmed here yet."}</p>
       ) : (
         <div className="bs-list">
-          <div className="bs-head"><span>creator</span><span>the post that matched</span><span>size</span><span>{shared ? "deal" : "print"}</span></div>
+          <div className="bs-head"><span>Creator</span><span>The post that matched</span><span>Size</span><span>{shared ? "Deal" : "Print"}</span></div>
           {rows.map((f: any) => {
             const isIg = f.platform === "instagram";
             return (

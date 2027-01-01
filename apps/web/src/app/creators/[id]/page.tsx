@@ -79,22 +79,22 @@ export default async function RosterCreatorPage({ params }: { params: Promise<{ 
   const paidPlan = ["pro", "agency", "team", "admin"].includes(String(profile.plan));
   const fmtK2 = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n));
   return (
-    <div className="mx-auto max-w-6xl">
-      <div className="mb-3 num text-[11px] text-dim"><Link href="/creators" className="hover:text-accent">← my creators</Link></div>
+    <div>
+      <div className="mb-3 num text-[11px] text-dim"><Link href="/creators" className="hover:text-accent">← My creators</Link></div>
       <div className="cp-head">
         {(me?.avatar_url || r.avatar_url) ? <img src={me?.avatar_url || r.avatar_url} alt="" className="cp-avatar" /> : <div className="cp-avatar bg-surface2" />}
         <div className="min-w-0 flex-1">
-          <div className="rc-head">{platform === "youtube" ? "YouTube" : "Instagram"} · @{handle}{lane ? ` · ${lane}` : ""}</div>
-          <h1 className="h1">{r.name}</h1>
+          <div className="text-[13px] text-muted">{platform === "youtube" ? "YouTube" : "Instagram"} · @{handle}{lane ? ` · ${lane}` : ""}</div>
+          <h1 className="h2">{r.name.split(" ")[0]}{r.name.includes(" ") && <> <em>{r.name.slice(r.name.indexOf(" ") + 1)}</em></>}</h1>
           <div className="num mt-1 text-[12px] text-muted">{fmtK(me?.followers || r.followers)} {platform === "youtube" ? "subscribers" : "followers"}{r.niche ? ` · ${r.niche}` : ""}{me?.last_scanned_at ? ` · printed ${new Date(me.last_scanned_at).toLocaleDateString()}` : ""}</div>
           {r.pitch_angle && <p className="mt-3 max-w-3xl text-[13.5px] leading-relaxed text-muted">{r.pitch_angle}</p>}
           <div className="mt-3 flex flex-wrap items-center gap-3 text-[12px]">
-            <span className="num text-muted">based in</span><LocationField id={r.id} initial={r.location} />
-            <a href={`/api/portal/preview?as=${r.id}`} className="btn-ghost !py-1 !text-[12px]" title="See this creator's page exactly as they would, without their login">preview as {r.name.split(" ")[0]} →</a>
-            {me ? <Link href={`/c/${platform}/${me.handle}`} className="btn-ghost !py-1 !text-[12px]">open the full print →</Link> : <span className="num text-[11px] text-muted"><span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-accent" /> printing {r.name} now; refresh in a minute</span>}
+            <span className="text-muted">Based in</span><LocationField id={r.id} initial={r.location} />
+            <a href={`/api/portal/preview?as=${r.id}`} className="btn-ghost !py-1 !text-[12px]" title="See this creator's page exactly as they would, without their login">Preview as {r.name.split(" ")[0]} →</a>
+            {me ? <Link href={`/c/${platform}/${me.handle}`} className="btn-ghost !py-1 !text-[12px]">Open the full print →</Link> : <span className="num text-[11px] text-muted"><span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-accent" /> printing {r.name} now; refresh in a minute</span>}
           </div>
         </div>
-        <div className="cp-stats"><div><b>{myBrands.length}</b><span>paid them</span></div><div><b>{laneBrands.length}</b><span>in the lane, not yet</span></div><div><b>{laneBrands.filter((b) => b.contacts > 0).length}</b><span>with a contact</span></div></div>
+        <div className="cp-stats"><div><b>{myBrands.length}</b><span>Paid them</span></div><div><b>{laneBrands.length}</b><span>In the lane, not yet</span></div><div><b>{laneBrands.filter((b) => b.contacts > 0).length}</b><span>With a contact</span></div></div>
       </div>
 
       <Tour id="creator" steps={CREATOR_TOUR} />
@@ -104,26 +104,26 @@ export default async function RosterCreatorPage({ params }: { params: Promise<{ 
           <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2"><div><div className="label">What's performing</div><div className="text-[13px] text-muted">{perf.items} posts in the window · median {fmtN(perf.median)} {perf.metric_label}. Top posts vs the median, with the hook that carried them.</div></div><div className="num text-[11px] text-dim">{(perf.hooks || []).filter((h: any) => h.hook !== "Other").slice(0, 3).map((h: any) => `"${h.hook}" ×${h.count}`).join(" · ")}</div></div>
           <div className="grid gap-2 md:grid-cols-2">
             {perf.top.slice(0, 6).map((t: any) => (
-              <a key={t.url} href={t.url} target="_blank" rel="noreferrer" className="flex items-start gap-3 rounded-lg border border-line p-3 hover:border-fg">
+              <a key={t.url} href={t.url} target="_blank" rel="noreferrer" className="flex items-start gap-3 rounded-lg border border-line p-3 hover:border-blush">
                 <div className="num w-20 flex-none text-right"><div className="text-[15px] font-semibold text-fg">{fmtN(t.metric)}</div><div className="text-[10px] text-ok">{perf.median >= 1000 ? (t.metric / perf.median).toFixed(1) + "x median" : `#${perf.top.indexOf(t) + 1} of ${perf.items}`}</div></div>
                 <div className="min-w-0"><div className="truncate text-[13px] font-medium">"{cleanLine(t.spoken || t.on_video || t.on_screen || t.hook || t.title)}"</div>{(t.spoken || t.on_video || t.on_screen) && <div className="truncate text-[11.5px] text-muted">{t.spoken ? "said" : t.on_video ? "on video" : "on cover"}{t.spoken && (t.on_video || t.on_screen) ? ` · on screen: "${cleanLine(t.on_video || t.on_screen)}"` : ""} · caption: {cleanLine(t.hook || t.title)}</div>}<div className="num text-[10.5px] text-muted">{new Date(t.published_at).toLocaleDateString("en-US", { month: "short", year: "numeric" })} · {t.kind}{t.sponsored ? " · sponsored" : ""}</div></div>
               </a>
             ))}
           </div>
-          {perf.formats?.length > 0 && <div className="num mt-3 text-[11px] text-muted">by format: {perf.formats.map((f: any) => `${f.kind} ${f.count} posts, avg ${fmtN(f.avg)}`).join(" · ")}</div>}
+          {perf.formats?.length > 0 && <div className="num mt-3 text-[11px] text-muted">By format: {perf.formats.map((f: any) => `${f.kind} ${f.count} posts, avg ${fmtN(f.avg)}`).join(" · ")}</div>}
         </section>); })()}
       {timeline.length > 0 && <div className="card mt-6 px-5 pb-3 pt-2" data-tour="map"><PrintTimeline items={timeline} /></div>}
 
       <section className="mt-8">
-        <div className="mb-3 flex items-end justify-between gap-4">
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-2.5">
           <div><div className="label">In the lane, last 30 days</div><h2 className="h2">What's working for creators like {r.name}</h2><p className="mt-1 text-[13px] text-muted">From the {digest.creators.length} creator{digest.creators.length === 1 ? "" : "s"} watched under {r.name}. Best posts relative to each creator's own median, recurring hooks, and brands they picked up. This feeds {r.name}'s monthly update.</p></div>
-          <Link href={`/watchlist?for=${r.id}`} className="btn-ghost !py-1.5 !text-[12px]">manage the lane →</Link>
+          <Link href={`/watchlist?for=${r.id}`} className="btn-ghost shrink-0 !py-1.5 !text-[12px]">Manage the lane →</Link>
         </div>
         <div className="mb-4"><WatchAdd roster={[{ id: r.id, name: r.name }]} defaultFor={r.id} compact /></div>
         {!digest.creators.length ? (
           <div className="card p-6 text-[13px] text-muted">No one is watched under {r.name} yet. Open a neighbor's print, click watch, and pick {r.name}; their top posts and new sponsors will show here every week.</div>
         ) : (
-          <div className="grid gap-4 md:grid-cols-[1.4fr_1fr]">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-[1.4fr_1fr]">
             <div className="card divide-y divide-line">
               {digest.posts.length === 0 && <div className="p-5 text-[13px] text-muted">Nothing from the last 30 days yet; re-print the watched creators to refresh.</div>}
               {digest.posts.slice(0, 8).map((p) => (
@@ -144,7 +144,7 @@ export default async function RosterCreatorPage({ params }: { params: Promise<{ 
 
       {launches.length > 0 && (
         <section className="mt-8">
-          <div className="mb-3 flex items-end justify-between gap-4">
+          <div className="mb-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-2.5">
             <div><div className="label">Launches in the lane</div><h2 className="h2">{launches.filter((l) => l.status === "open").length} pitch window{launches.filter((l) => l.status === "open").length === 1 ? "" : "s"} open · {launches.length} launches in the last 75 days</h2><p className="mt-1 text-[13px] text-muted">Brands paying {lane} creators and what they just launched, with the second-wave window (4 to 8 weeks after the post) and the seasonal re-push month. Pitch inside the window with {r.name} and the launch in the first sentence.</p></div>
           </div>
           <LaunchList launches={paidPlan ? launches : launches.slice(0, 2)} roster={{ id: r.id, name: r.name, handle: r.handle, platform: r.platform, followers: r.followers }} locked={!paidPlan} />
@@ -153,7 +153,7 @@ export default async function RosterCreatorPage({ params }: { params: Promise<{ 
       )}
 
       <section className="mt-8" data-tour="lane">
-        <div className="mb-3 flex items-end justify-between gap-4">
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-2.5">
           <div><div className="label">Missing opportunities</div><h2 className="h2">Brands paying {lane || "this lane"} creators, not {r.name} yet</h2><p className="mt-1 text-[13px] text-muted">Ranked by how many creators in the lane they book. Open one for the contact and a pitch written for {r.name}.</p></div>
         </div>
         {lane ? <LaneWall brands={laneBrands} roster={{ id: r.id, name: r.name, handle: r.handle, platform: r.platform, followers: r.followers }} /> : <div className="card p-6 text-[13px] text-muted">{me ? `${r.name} is printed but not classified yet; the lane appears once classification finishes (a minute or two).` : `${r.name}'s print is running; the lane and this list appear when it lands.`}</div>}

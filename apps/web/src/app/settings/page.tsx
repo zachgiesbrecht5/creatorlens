@@ -35,7 +35,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const inviteUrl = `${process.env.NEXT_PUBLIC_APP_URL}/login?ref=${profile.referral_code}`;
 
   return (
-    <div className="grid gap-6 lg:grid-cols-3">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      <h1 className="h2 lg:col-span-3">Your <em>settings</em></h1>
       <div className="lg:col-span-2 space-y-6">
         <form action={savePrompt} className="card p-6">
           <h2 className="h2 text-xl">Your pitch style</h2>
@@ -122,10 +123,10 @@ export default async function Settings({ searchParams }: { searchParams: Promise
 
 function Row({ title, ok, detail, action }: { title: string; ok: boolean; detail: string; action?: React.ReactNode }) {
   return (
-    <div className="flex items-start gap-3 py-3">
+    <div className="flex flex-wrap items-start gap-3 py-3">
       <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${ok ? "bg-ok" : "bg-line2"}`} />
-      <div className="flex-1"><div className="text-sm font-medium">{title}</div><div className="mt-0.5 text-xs leading-relaxed text-muted">{detail}</div></div>
-      {action}
+      <div className="min-w-0 flex-1 basis-[240px]"><div className="text-sm font-medium">{title}</div><div className="mt-0.5 text-xs leading-relaxed text-muted">{detail}</div></div>
+      {action && <div className="max-w-full pl-5 sm:pl-0">{action}</div>}
     </div>
   );
 }

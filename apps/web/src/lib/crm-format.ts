@@ -26,7 +26,11 @@ export type PendingView = {
   payload: Record<string, any>; candidates: { id: string; label: string }[]; ownerName: string | null;
 };
 export type NudgeView = { id: string; kind: string; title: string; detail: string | null; severity: number; projectId: string | null; creatorId: string | null; userName: string | null; mine: boolean; created_at: string };
-export type Person = { id: string; name: string; first: string; admin: boolean; avatar: string | null };
+export type Person = { id: string; name: string; first: string; admin: boolean; avatar: string | null; /** the colour of their pearls, by when they joined, so nobody's changes when someone new arrives */ c: number };
+/** Pearl colours in the order teammates get them: rose, blue, violet, teal, peach, berry. A deal nobody owns is white. */
+const PEARLS = [0, 1, 3, 5, 2, 4];
+export const WHITE = 7;
+export const pearlFor = (i: number) => (i < 0 ? WHITE : PEARLS[i % PEARLS.length]);
 export type CreatorLite = { id: string; name: string; first: string; handle: string | null; avatar: string | null; managerId: string | null; active: boolean };
 
 export function money(n: number | null | undefined, currency = "USD", cents = false): string {

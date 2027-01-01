@@ -88,8 +88,8 @@ export function SalesNavTable({ kind, people, accounts }: { kind: "people" | "ac
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={kind === "people" ? "Search name, title, company…" : "Search company, industry, signal…"} className="input !w-72 !py-1.5 text-[13px]" />
-        {chips.map(([k, t]) => <button key={k} onClick={() => setFilter(k)} className={`pill ${filter === k ? "pill-accent" : "hover:border-fg"}`}>{t}</button>)}
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={kind === "people" ? "Search name, title, company…" : "Search company, industry, signal…"} className="input !w-72 max-w-full !py-1.5 text-[13px]" />
+        {chips.map(([k, t]) => <button key={k} onClick={() => setFilter(k)} className={`pill ${filter === k ? "pill-accent" : "hover:border-blush"}`}>{t}</button>)}
         <span className="num ml-auto text-[12px] text-muted">{rows.length} shown{sel.size ? ` · ${sel.size} selected` : ""}</span>
       </div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -108,7 +108,7 @@ export function SalesNavTable({ kind, people, accounts }: { kind: "people" | "ac
 
       <div className="card overflow-x-auto p-0">
         <table className="w-full text-[13px]">
-          <thead className="text-left text-[11px] uppercase tracking-wide text-muted">
+          <thead className="text-left text-[12px] text-dim">
             {kind === "people"
               ? <tr><th className="w-8 p-3"><input type="checkbox" checked={allOn} onChange={toggleAll} aria-label="Select all" /></th><th className="p-3">Person</th><th className="p-3">Company</th><th className="p-3">Email</th><th className="p-3">Outreach</th></tr>
               : <tr><th className="w-8 p-3"><input type="checkbox" checked={allOn} onChange={toggleAll} aria-label="Select all" /></th><th className="p-3">Account</th><th className="p-3 text-center">Score</th><th className="p-3">Signals</th><th className="p-3">Emails</th><th className="p-3">Outreach</th></tr>}

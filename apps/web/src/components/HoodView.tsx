@@ -20,14 +20,14 @@ export function HoodView({ hoodId: initial, seed }: { hoodId: string; seed: { na
       <div className="st-hero">
         <div>
           <div className="label mb-2">Neighborhood</div>
-          <h1 className="h1">{seed?.name || "This creator"}'s lane</h1>
+          <h1 className="h1">{seed?.name || "This creator"}'s <em>lane</em></h1>
           <p className="mt-3 max-w-md text-[15px] leading-relaxed text-muted">Three creators next to {seed?.name || "them"}, printed and ready. Open any print, then walk to its neighbors, and so on.</p>
-          {seed && <div className="mt-5 flex items-center gap-3">{seed.avatar_url ? <img src={seed.avatar_url} alt="" className="h-12 w-12 rounded-full object-cover ring-2 ring-fg" /> : <div className="h-12 w-12 rounded-full bg-surface2" />}<div><div className="text-[15px] font-semibold">{seed.name}</div><div className="num text-[11px] text-muted">@{seed.handle} · {fmt(seed.followers)} · {seed.platform === "youtube" ? "YouTube" : "Instagram"}</div></div></div>}
+          {seed && <div className="mt-5 flex items-center gap-3">{seed.avatar_url ? <img src={seed.avatar_url} alt="" className="h-12 w-12 rounded-full object-cover ring-[3px] ring-white" /> : <div className="h-12 w-12 rounded-full bg-surface2" />}<div><div className="text-[15px] font-semibold">{seed.name}</div><div className="num text-[11px] text-muted">@{seed.handle} · {fmt(seed.followers)} · {seed.platform === "youtube" ? "YouTube" : "Instagram"}</div></div></div>}
         </div>
         <div className="st-machine"><PrinterMachine lcd={lcd} printing={printing} /></div>
       </div>
       <section className="st-hood">
-        <div className="st-hood-head"><div className="text-[17px] font-semibold tracking-tight">Neighbors</div>{hood?.status === "done" && seed?.creatorId && <button onClick={again} className="btn-ghost !py-1.5 !text-[12px]">find three more ↻</button>}</div>
+        <div className="st-hood-head"><div className="text-[17px] font-semibold tracking-tight">Neighbors</div>{hood?.status === "done" && seed?.creatorId && <button onClick={again} className="btn-ghost !py-1.5 !text-[12px]">Find three more ↻</button>}</div>
         <HoodCards hood={hood} from={`/n/${hoodId}`} />
         <LaneMap hoodId={hoodId} refreshKey={(hood?.candidates || []).filter((c: any) => c.print_status === "done").length} />
         {rounds > 1 && <div className="num mt-3 text-[11px] text-dim">round {rounds}: the first picks had no disclosed deals, so the printer kept looking and kept the ones that did.</div>}

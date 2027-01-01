@@ -25,12 +25,12 @@ export default async function TitleSearchResult({ params }: { params: Promise<{ 
   const fmtLabel = s.format === "any" ? "long-form and Shorts" : s.format === "video" ? "long-form" : "Shorts";
   const estN = items.filter((i) => i.baseline_kind === "average").length;
   return (
-    <div className="mx-auto max-w-5xl">
+    <div>
       <Link href="/titles" className="num text-[11px] text-dim hover:text-accent">← Title Search</Link>
       <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
         <div>
           <div className="label">Title Search · {fmtLabel} · last {s.window_days === 365 ? "year" : `${s.window_days} days`}</div>
-          <h1 className="text-[24px] font-semibold leading-tight">{s.prompt}</h1>
+          <h1 className="h2">{s.prompt}</h1>
           {s.queries?.length > 0 && <div className="num mt-1 text-[11px] text-muted">searched: {s.queries.join(" · ")}</div>}
         </div>
         {s.status === "done" && <div className="num text-[11px] text-muted">{new Date(s.finished_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })} · {s.items_n} titles · {s.channels_n} channels</div>}

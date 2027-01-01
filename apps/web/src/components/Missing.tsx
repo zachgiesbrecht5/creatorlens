@@ -13,7 +13,7 @@ export function Missing({ missing, neighbors, lane, creatorId, platform }: { mis
     <div className="ms">
       {neighbors.length > 0 && (
         <div className="ms-block">
-          <div className="ms-head"><span className="label">Neighbors</span><Link href={`/n/${neighbors[0].id}`} className="num text-[10.5px] text-accent hover:underline">walk the lane →</Link></div>
+          <div className="ms-head"><span className="label">Neighbors</span><Link href={`/n/${neighbors[0].id}`} className="num text-[10.5px] text-accent hover:underline">Walk the lane →</Link></div>
           <div className="ms-people">
             {neighbors.map((n) => (
               <Link key={n.handle} href={`/c/${n.platform}/${n.handle}`} className="ms-person" title={n.name}>

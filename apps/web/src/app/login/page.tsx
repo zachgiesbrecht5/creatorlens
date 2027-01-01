@@ -7,7 +7,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
     <div className="mx-auto max-w-md py-10">
       <div className="card p-10 text-center">
         <div className="mb-6 flex justify-center"><Logo size={28} wordmark={false} /></div>
-        <h1 className="h2">Sign in to Sponsorprint</h1>
+        <h1 className="h2">Sign in to <em>Sponsorprint</em></h1>
         <p className="mt-3 text-sm leading-relaxed text-muted">
           Sign in with Google to scan creators and write pitches. Drafts open in a prefilled Gmail compose window; nothing is ever sent for you.
         </p>

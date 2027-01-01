@@ -24,7 +24,7 @@ export function EmailNotes({ notes, firstName, stale }: { notes: Notes; firstNam
             <div className="num text-[10px] text-dim" style={{ marginBottom: 4 }}>SOMETHING THEY SAID</div>
             {notes.said.map((s) => (
               <div key={s.url} className="text-[12.5px]" style={{ marginBottom: 5 }}>
-                <span>“{s.text}”</span> <a href={s.url} target="_blank" rel="noreferrer" className="num text-[10.5px] text-accent hover:underline">watch ↗</a>
+                <span>“{s.text}”</span> <a href={s.url} target="_blank" rel="noreferrer" className="num text-[10.5px] text-accent hover:underline">Watch ↗</a>
               </div>
             ))}
             <div className="num text-[10px] text-muted">Transcribed automatically. Watch it before you quote it.</div>
@@ -34,7 +34,7 @@ export function EmailNotes({ notes, firstName, stale }: { notes: Notes; firstNam
             {notes.recent.map((r) => (
               <div key={r.url} className="text-[12.5px]" style={{ marginBottom: 5 }}>
                 <span>“{r.hook}”</span> <span className="num text-[10px] text-muted">{r.kind} · {when(r.date)}</span>{" "}
-                <a href={r.url} target="_blank" rel="noreferrer" className="num text-[10.5px] text-accent hover:underline">open ↗</a>
+                <a href={r.url} target="_blank" rel="noreferrer" className="num text-[10.5px] text-accent hover:underline">Open ↗</a>
               </div>
             ))}
           </div>}

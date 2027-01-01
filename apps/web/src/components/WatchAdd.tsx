@@ -23,9 +23,9 @@ export function WatchAdd({ roster, defaultFor = "", compact = false }: { roster:
     <div className={`card ${compact ? "p-3" : "p-4"}`}>
       <div className="flex flex-wrap items-center gap-2">
         <div className="seg"><button className={platform === "instagram" ? "on" : ""} onClick={() => setPlatform("instagram")}>Instagram</button><button className={platform === "youtube" ? "on" : ""} onClick={() => setPlatform("youtube")}>YouTube</button></div>
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="@handle, @handle, @handle" className="input-flat !w-80 !py-1.5 font-mono text-[13px]" onKeyDown={(e) => e.key === "Enter" && add()} />
-        {roster.length > 0 && <select value={forId} onChange={(e) => setForId(e.target.value)} className="input-flat !w-auto !py-1.5 font-mono text-[11px]"><option value="">general watchlist</option>{roster.map((r) => <option key={r.id} value={r.id}>for {r.name}</option>)}</select>}
-        <button onClick={add} disabled={busy || !text.trim()} className="btn-dark !py-1.5 !text-[12px] disabled:opacity-50">{busy ? "adding…" : "watch"}</button>
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="@handle, @handle, @handle" className="input-flat !w-80 max-w-full !py-1.5 font-mono text-[13px]" onKeyDown={(e) => e.key === "Enter" && add()} />
+        {roster.length > 0 && <select value={forId} onChange={(e) => setForId(e.target.value)} className="input-flat !w-auto !py-1.5 font-mono text-[11px]"><option value="">General watchlist</option>{roster.map((r) => <option key={r.id} value={r.id}>For {r.name}</option>)}</select>}
+        <button onClick={add} disabled={busy || !text.trim()} className="btn-dark !py-1.5 !text-[12px] disabled:opacity-50">{busy ? "Adding…" : "Watch"}</button>
         {msg && <span className="num text-[11px] text-muted">{msg}</span>}
       </div>
       {!compact && <div className="num mt-2 text-[10.5px] text-dim">No print needed now. Paste a few handles at once; they print in the background and their hooks and brands show up when done.</div>}

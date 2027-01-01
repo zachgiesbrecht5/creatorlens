@@ -14,14 +14,14 @@ export async function IgConnectCard({ userId, next, who = "manager", status }: {
   const cooling = conns.some((c) => c.cooldown_until && new Date(c.cooldown_until) > new Date());
   if (conns.length) {
     return (
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-2.5 text-[12.5px]">
-        <span><span className="num mr-2 text-[10px] uppercase tracking-[0.15em] text-ok">Instagram connected</span>{conns.map((c) => `@${c.ig_username}${c.owned ? " · insights on" : ""}`).join(" · ")}{cooling ? <span className="num ml-2 text-[10.5px] text-warn">cooling down after a rate limit</span> : null}{expiring ? <span className="num ml-2 text-[10.5px] text-warn">login expiring soon, reconnect</span> : null}{status === "ok" && <span className="num ml-2 text-[10.5px] text-ok">just connected</span>}</span>
-        <span className="flex items-center gap-3"><a href={href} className="num text-[11px] text-muted hover:text-accent">{who === "creator" ? "reconnect" : "add another account"}</a>{who !== "creator" && <a href={`/api/ig/ig-connect?next=${encodeURIComponent(next)}`} className="num text-[11px] text-muted hover:text-accent">connect with Instagram login</a>}</span>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 card px-4 py-2.5 text-[12.5px]">
+        <span><span className="label mr-2 !text-ok">Instagram connected</span>{conns.map((c) => `@${c.ig_username}${c.owned ? " · insights on" : ""}`).join(" · ")}{cooling ? <span className="num ml-2 text-[10.5px] text-warn">cooling down after a rate limit</span> : null}{expiring ? <span className="num ml-2 text-[10.5px] text-warn">login expiring soon, reconnect</span> : null}{status === "ok" && <span className="num ml-2 text-[10.5px] text-ok">just connected</span>}</span>
+        <span className="flex items-center gap-3"><a href={href} className="num text-[11px] text-muted hover:text-accent">{who === "creator" ? "Reconnect" : "Add another account"}</a>{who !== "creator" && <a href={`/api/ig/ig-connect?next=${encodeURIComponent(next)}`} className="num text-[11px] text-muted hover:text-accent">Connect with Instagram login</a>}</span>
       </div>
     );
   }
   return (
-    <div className="mb-6 rounded-xl border border-line bg-surface p-5" style={{ borderLeft: "4px solid #E1306C" }}>
+    <div className="card mb-6 p-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="min-w-0 max-w-2xl">
           <div className="label mb-1">Connect Instagram</div>

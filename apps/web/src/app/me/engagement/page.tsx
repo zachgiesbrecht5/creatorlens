@@ -45,24 +45,24 @@ export default async function MyEngagement({ searchParams }: { searchParams: Pro
   const avgF = totalViews ? (totalFollows / totalViews) * 10000 : null;
 
   return (
-    <div className="mx-auto max-w-5xl">
-      {preview && <div className="mb-4 flex items-center justify-between rounded-lg border border-warn/40 bg-warn/10 px-4 py-2 text-[12.5px]"><span>Previewing as <b>{r.name}</b>.</span><a href="/api/portal/preview?clear=1" className="num text-[11px] text-accent hover:underline">end preview</a></div>}
+    <div>
+      {preview && <div className="mb-4 flex items-center justify-between rounded-lg border border-warn/40 bg-warn/10 px-4 py-2 text-[12.5px]"><span>Previewing as <b>{r.name}</b>.</span><a href="/api/portal/preview?clear=1" className="num text-[11px] text-accent hover:underline">End preview</a></div>}
       <div className="mb-5"><div className="label mb-1"><Link href="/me" className="hover:text-accent">Home</Link> · what your posts do</div>
-        <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="h1">{hasOwned ? `${rows.length} posts, ${since} to today` : `A typical post gets ${fmtK(median)} likes and comments`}</h1><div className="seg">{[14, 30, 60, 90].map((v) => <Link key={v} href={`/me/engagement?days=${v}`} className={days === v ? "on" : ""}>{v}d</Link>)}</div></div>
+        <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="h2">{hasOwned ? `${rows.length} posts, ${since} to today` : `A typical post gets ${fmtK(median)} likes and comments`}</h1><div className="seg">{[14, 30, 60, 90].map((v) => <Link key={v} href={`/me/engagement?days=${v}`} className={days === v ? "on" : ""}>{v}d</Link>)}</div></div>
         <p className="mt-1 text-[14px] text-muted">{hasOwned ? `Read from your own account: views, follows, saves and shares per post. Each post is placed in one of the ${lanes.length} lanes you and your manager agreed on, so a lane is judged by the job it's meant to do, not by one number for everything.` : `Half your last ${perf?.items || 250} posts did better than this, half did worse; it's what a brand should expect, not the average that one viral reel drags upward. Connect your Instagram and this page switches to views, follows, saves and shares from your own account.`}</p>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {hasOwned ? <>
-          <div className="card p-4"><div className="num text-[10px] uppercase tracking-[0.12em] text-muted">Views</div><div className="mt-1 text-[22px] font-bold">{fmtK(totalViews)}</div><div className="num text-[10.5px] text-dim">avg {fmtK(typical)} per post</div></div>
-          <div className="card p-4"><div className="num text-[10px] uppercase tracking-[0.12em] text-muted">New follows from posts</div><div className="mt-1 text-[22px] font-bold">{fmtK(totalFollows)}</div><div className="num text-[10.5px] text-dim">{avgF != null ? `${avgF.toFixed(1)} per 10K views` : ""}</div></div>
-          <div className="card p-4"><div className="num text-[10px] uppercase tracking-[0.12em] text-muted">Saves + shares</div><div className="mt-1 text-[22px] font-bold">{fmtK(sum(rows.map((x) => x.saves)) + sum(rows.map((x) => x.shares)))}</div><div className="num text-[10.5px] text-dim">{totalViews ? `${(((sum(rows.map((x) => x.saves)) + sum(rows.map((x) => x.shares))) / totalViews) * 1000).toFixed(1)} per 1K views` : ""}</div></div>
-          <div className="card p-4"><div className="num text-[10px] uppercase tracking-[0.12em] text-muted">Best lane for follows</div><div className="mt-1 truncate text-[16px] font-bold">{byLane[0]?.lane.label || "—"}</div><div className="num text-[10.5px] text-dim">{byLane[0]?.fPer10k != null ? `${byLane[0].fPer10k.toFixed(1)} follows per 10K views` : ""}</div></div>
+          <div className="card p-4"><div className="label">Views</div><div className="mt-1 text-[22px] font-bold">{fmtK(totalViews)}</div><div className="num text-[10.5px] text-dim">avg {fmtK(typical)} per post</div></div>
+          <div className="card p-4"><div className="label">New follows from posts</div><div className="mt-1 text-[22px] font-bold">{fmtK(totalFollows)}</div><div className="num text-[10.5px] text-dim">{avgF != null ? `${avgF.toFixed(1)} per 10K views` : ""}</div></div>
+          <div className="card p-4"><div className="label">Saves + shares</div><div className="mt-1 text-[22px] font-bold">{fmtK(sum(rows.map((x) => x.saves)) + sum(rows.map((x) => x.shares)))}</div><div className="num text-[10.5px] text-dim">{totalViews ? `${(((sum(rows.map((x) => x.saves)) + sum(rows.map((x) => x.shares))) / totalViews) * 1000).toFixed(1)} per 1K views` : ""}</div></div>
+          <div className="card p-4"><div className="label">Best lane for follows</div><div className="mt-1 truncate text-[16px] font-bold">{byLane[0]?.lane.label || "—"}</div><div className="num text-[10.5px] text-dim">{byLane[0]?.fPer10k != null ? `${byLane[0].fPer10k.toFixed(1)} follows per 10K views` : ""}</div></div>
         </> : <>
-          <div className="card p-4"><div className="num text-[10px] uppercase tracking-[0.12em] text-muted">Typical post</div><div className="mt-1 text-[22px] font-bold">{fmtK(median)}</div><div className="num text-[10.5px] text-dim">likes + comments · {perf?.items || 0} posts</div></div>
-          <div className="card p-4"><div className="num text-[10px] uppercase tracking-[0.12em] text-muted">Your top 10, on average</div><div className="mt-1 text-[22px] font-bold">{fmtK(rows.length ? totalMetric / rows.length : 0)}</div><div className="num text-[10.5px] text-dim">{median ? `${Math.round(totalMetric / rows.length / median)} times a typical post` : ""}</div></div>
-          <div className="card p-4"><div className="num text-[10px] uppercase tracking-[0.12em] text-muted">Top 10 that open talking</div><div className="mt-1 text-[22px] font-bold">{rows.filter((x) => x.src === "said").length}<span className="text-[13px] font-normal text-muted"> / {rows.length}</span></div><div className="num text-[10.5px] text-dim">a spoken first line</div></div>
-          <div className="card p-4"><div className="num text-[10px] uppercase tracking-[0.12em] text-muted">Best lane in your top 10</div><div className="mt-1 truncate text-[16px] font-bold">{byLane[0]?.lane.label || "—"}</div><div className="num text-[10.5px] text-dim">{byLane[0] ? `${byLane[0].posts.length} of your top ${rows.length}` : ""}</div></div>
+          <div className="card p-4"><div className="label">Typical post</div><div className="mt-1 text-[22px] font-bold">{fmtK(median)}</div><div className="num text-[10.5px] text-dim">likes + comments · {perf?.items || 0} posts</div></div>
+          <div className="card p-4"><div className="label">Your top 10, on average</div><div className="mt-1 text-[22px] font-bold">{fmtK(rows.length ? totalMetric / rows.length : 0)}</div><div className="num text-[10.5px] text-dim">{median ? `${Math.round(totalMetric / rows.length / median)} times a typical post` : ""}</div></div>
+          <div className="card p-4"><div className="label">Top 10 that open talking</div><div className="mt-1 text-[22px] font-bold">{rows.filter((x) => x.src === "said").length}<span className="text-[13px] font-normal text-muted"> / {rows.length}</span></div><div className="num text-[10.5px] text-dim">a spoken first line</div></div>
+          <div className="card p-4"><div className="label">Best lane in your top 10</div><div className="mt-1 truncate text-[16px] font-bold">{byLane[0]?.lane.label || "—"}</div><div className="num text-[10.5px] text-dim">{byLane[0] ? `${byLane[0].posts.length} of your top ${rows.length}` : ""}</div></div>
         </>}
       </div>
 
@@ -95,7 +95,7 @@ export default async function MyEngagement({ searchParams }: { searchParams: Pro
 
       <div className="card mt-4 p-5">
         <div className="label mb-2">{hasOwned ? "Views per post over the last prints" : "A typical post, over time"}</div>
-        <Spark values={hist.map((x: any) => Number(x.median)).filter(Boolean)} labels={[dShort(hist[0]?.captured_at), dShort(hist.at(-1)?.captured_at)]} format={fmtK} stroke="#6b38c7" />
+        <Spark values={hist.map((x: any) => Number(x.median)).filter(Boolean)} labels={[dShort(hist[0]?.captured_at), dShort(hist.at(-1)?.captured_at)]} format={fmtK} stroke="var(--violet)" />
         <div className="num mt-2 text-[10.5px] text-dim">Each point is the typical post (likes + comments) at that weekly print. Up and to the right means the ordinary post is getting better, not just the best one.</div>
       </div>
       <div className="num mt-3 text-[10.5px] text-dim">Posts are placed in lanes by what was said or written; your manager can move one if it landed wrong. {!hasOwned && "Connect your Instagram from the home page to see views, follows, saves and shares."}</div>

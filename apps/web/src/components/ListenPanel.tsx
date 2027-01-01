@@ -18,10 +18,10 @@ export function CorrectionsTable({ rows }: { rows: Cr[] }) {
           <tr key={r.id}>
             <td className="font-medium">{r.brand}{r.note && <div className="text-[11px] text-muted">{r.note}</div>}</td>
             <td className="text-muted">@{r.creator}</td>
-            <td className="num text-[11px]">{r.scope === "brand" ? "never a sponsor" : "not a sponsor here"}</td>
+            <td className="num text-[11px]">{r.scope === "brand" ? "Never a sponsor" : "Not a sponsor here"}</td>
             <td className="text-muted">{r.by}</td>
             <td className="whitespace-nowrap text-right font-mono text-[11px]">
-              {done[r.id] ? <span className="text-dim">{done[r.id]}</span> : <><button onClick={() => act(r.id, "apply")} className="text-accent hover:underline">apply</button><button onClick={() => act(r.id, "dismiss")} className="ml-3 text-muted hover:text-fg">dismiss</button></>}
+              {done[r.id] ? <span className="text-dim">{done[r.id]}</span> : <><button onClick={() => act(r.id, "apply")} className="text-accent hover:underline">Apply</button><button onClick={() => act(r.id, "dismiss")} className="ml-3 text-muted hover:text-fg">Dismiss</button></>}
             </td>
           </tr>
         ))}

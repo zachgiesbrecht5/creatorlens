@@ -25,8 +25,8 @@ export function WatchButton({ platform, handle, initial, roster = [], initialFor
         <div className="absolute left-0 top-full z-30 mt-1 w-56 rounded-lg border border-line bg-surface p-1 shadow-pop font-sans text-[12.5px]">
           <div className="num px-2 py-1 text-[10px] text-dim">{on ? "file under" : "watch for"}</div>
           {roster.map((r) => <button key={r.id} onClick={() => send(r.id)} className={`block w-full rounded px-2 py-1.5 text-left hover:bg-surface2 ${forId === r.id ? "font-semibold" : ""}`}>{r.name}</button>)}
-          <button onClick={() => send(null)} className={`block w-full rounded px-2 py-1.5 text-left hover:bg-surface2 ${on && !forId ? "font-semibold" : ""}`}>general watchlist</button>
-          {on && <button onClick={() => send(undefined, true)} className="block w-full rounded px-2 py-1.5 text-left text-bad hover:bg-surface2">stop watching</button>}
+          <button onClick={() => send(null)} className={`block w-full rounded px-2 py-1.5 text-left hover:bg-surface2 ${on && !forId ? "font-semibold" : ""}`}>General watchlist</button>
+          {on && <button onClick={() => send(undefined, true)} className="block w-full rounded px-2 py-1.5 text-left text-bad hover:bg-surface2">Stop watching</button>}
         </div>
       )}
       {err && <span className="text-bad">{err}</span>}

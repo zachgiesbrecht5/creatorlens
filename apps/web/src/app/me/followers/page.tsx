@@ -23,14 +23,14 @@ export default async function MyFollowers() {
   const series = rows.filter((x) => x.followers).map((x) => Number(x.followers));
   const label = platform === "youtube" ? "subscribers" : "followers";
   return (
-    <div className="mx-auto max-w-5xl">
-      {preview && <div className="mb-4 flex items-center justify-between rounded-lg border border-warn/40 bg-warn/10 px-4 py-2 text-[12.5px]"><span>Previewing as <b>{r.name}</b>.</span><a href="/api/portal/preview?clear=1" className="num text-[11px] text-accent hover:underline">end preview</a></div>}
-      <div className="mb-5 flex items-end justify-between gap-4"><div><div className="label mb-1"><Link href="/me" className="hover:text-accent">Home</Link> · {label}</div><h1 className="h1">{fmtK(now)} {label}</h1><p className="mt-1 text-[14px] text-muted">Counted at every weekly print. Growth compares today with the print closest to each point back.</p></div></div>
-      <div className="grid gap-3 sm:grid-cols-4">
+    <div>
+      {preview && <div className="mb-4 flex items-center justify-between rounded-lg border border-warn/40 bg-warn/10 px-4 py-2 text-[12.5px]"><span>Previewing as <b>{r.name}</b>.</span><a href="/api/portal/preview?clear=1" className="num text-[11px] text-accent hover:underline">End preview</a></div>}
+      <div className="mb-5 flex items-end justify-between gap-4"><div><div className="label mb-1"><Link href="/me" className="hover:text-accent">Home</Link> · {label}</div><h1 className="h2">{fmtK(now)} <em>{label}</em></h1><p className="mt-1 text-[14px] text-muted">Counted at every weekly print. Growth compares today with the print closest to each point back.</p></div></div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[["7 days", g7], ["30 days", g30], ["90 days", g90]].map(([k, v]) => (
-          <div key={String(k)} className="card p-4"><div className="num text-[10px] uppercase tracking-[0.12em] text-muted">{k}</div><div className={`mt-1 text-[22px] font-bold ${v == null ? "text-dim" : (v as number) >= 0 ? "text-ok" : "text-bad"}`}>{signed(v as number | null) || "soon"}</div>{v == null && <div className="num text-[10.5px] text-dim">needs a print that far back</div>}</div>
+          <div key={String(k)} className="card p-4"><div className="label">{k}</div><div className={`mt-1 text-[22px] font-bold ${v == null ? "text-dim" : (v as number) >= 0 ? "text-ok" : "text-bad"}`}>{signed(v as number | null) || "soon"}</div>{v == null && <div className="num text-[10.5px] text-dim">needs a print that far back</div>}</div>
         ))}
-        <div className="card p-4"><div className="num text-[10px] uppercase tracking-[0.12em] text-muted">Lane median · 30 days</div><div className={`mt-1 text-[22px] font-bold ${laneMedian == null ? "text-dim" : "text-fg"}`}>{laneMedian == null ? "soon" : signed(laneMedian)}</div><div className="num text-[10.5px] text-dim">{laneG.length} lane creators with two prints · {g30 != null && laneMedian != null ? (g30 >= laneMedian ? "you're ahead" : "you're behind") : ""}</div></div>
+        <div className="card p-4"><div className="label">Lane median · 30 days</div><div className={`mt-1 text-[22px] font-bold ${laneMedian == null ? "text-dim" : "text-fg"}`}>{laneMedian == null ? "soon" : signed(laneMedian)}</div><div className="num text-[10.5px] text-dim">{laneG.length} lane creators with two prints · {g30 != null && laneMedian != null ? (g30 >= laneMedian ? "you're ahead" : "you're behind") : ""}</div></div>
       </div>
       <div className="card mt-4 p-5">
         <div className="label mb-2">Last 90 days</div>

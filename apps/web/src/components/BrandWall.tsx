@@ -81,20 +81,20 @@ export function BrandWall({ cards, creator, signedIn, roster, header, timeline, 
       <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12px] text-muted">
         <span><span className="num font-medium text-fg">{sorted.length}</span> brands</span>
         <span className="flex items-center gap-1">
-          <span className="text-dim">sort</span>
+          <span className="text-dim">Sort</span>
           {(["recent", "deals", "confidence"] as const).map((k) => (
-            <button key={k} onClick={() => setSort(k)} className={`rounded px-2 py-0.5 transition ${sort === k ? "bg-fg text-white" : "hover:text-fg"}`}>{k}</button>
+            <button key={k} onClick={() => setSort(k)} className={`rounded-full px-2.5 py-0.5 transition ${sort === k ? "bg-white font-semibold text-fg shadow-card" : "hover:text-fg"}`}>{{ recent: "Recent", deals: "Deals", confidence: "Confidence" }[k]}</button>
           ))}
         </span>
         <span className="flex items-center gap-1">
-          <span className="text-dim">confidence</span>
+          <span className="text-dim">Confidence</span>
           {(["High", "Medium", "Low"] as const).map((l) => (
-            <button key={l} onClick={() => setMinLabel(l)} className={`rounded px-2 py-0.5 transition ${minLabel === l ? "bg-fg text-white" : "hover:text-fg"}`}>{l}+</button>
+            <button key={l} onClick={() => setMinLabel(l)} className={`rounded-full px-2.5 py-0.5 transition ${minLabel === l ? "bg-white font-semibold text-fg shadow-card" : "hover:text-fg"}`}>{l}+</button>
           ))}
         </span>
-        <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-fg" checked={hideMass} onChange={(e) => setHideMass(e.target.checked)} /> hide mass sponsors</label>
-        {dead > 0 && <label className="flex items-center gap-1.5" title="Names we could not match to a live website; usually parsing noise"><input type="checkbox" className="accent-fg" checked={showDead} onChange={(e) => setShowDead(e.target.checked)} /> show {dead} unverified</label>}
-        {self > 0 && <label className="flex items-center gap-1.5" title="Brands this creator owns. Not sponsors."><input type="checkbox" className="accent-fg" checked={showSelf} onChange={(e) => setShowSelf(e.target.checked)} /> show {self} creator-owned</label>}
+        <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-fg" checked={hideMass} onChange={(e) => setHideMass(e.target.checked)} /> Hide mass sponsors</label>
+        {dead > 0 && <label className="flex items-center gap-1.5" title="Names we could not match to a live website; usually parsing noise"><input type="checkbox" className="accent-fg" checked={showDead} onChange={(e) => setShowDead(e.target.checked)} /> Show {dead} unverified</label>}
+        {self > 0 && <label className="flex items-center gap-1.5" title="Brands this creator owns. Not sponsors."><input type="checkbox" className="accent-fg" checked={showSelf} onChange={(e) => setShowSelf(e.target.checked)} /> Show {self} creator-owned</label>}
         {!signedIn && <span className="ml-auto text-dim">Sign in to see contacts and draft pitches.</span>}
         {signedIn && roster.length === 0 && <span className="ml-auto">Add the creators you represent in <Link href="/creators" className="text-accent hover:underline">Settings</Link> to draft pitches.</span>}
       </div>
@@ -137,7 +137,7 @@ export function BrandWall({ cards, creator, signedIn, roster, header, timeline, 
                 </div>
                 <div className="pw-evcol min-w-0">
                   {c.evidence && <div className="truncate text-[12.5px] text-muted" title={c.evidence}>{c.evidence}</div>}
-                  {c.content_url && <a href={c.content_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="num text-[10.5px] text-dim hover:text-accent">view post ↗</a>}
+                  {c.content_url && <a href={c.content_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="num text-[10.5px] text-dim hover:text-accent">View post ↗</a>}
                   {why?.[c.brand_id] && <div className="pw-why">{why[c.brand_id].season && <em>{why[c.brand_id].season} · </em>}{why[c.brand_id].why}</div>}
                 </div>
                 <div className="pw-lastcol num text-[12px] text-muted">{when(c.last_seen)}</div>
@@ -149,7 +149,7 @@ export function BrandWall({ cards, creator, signedIn, roster, header, timeline, 
                   <ContactCard brandId={c.brand_id} brand={c.brand} creator={creator} roster={roster} info={contacts[c.brand_id]} expanded onLoad={() => refetch(c.brand_id)} preferRoster={pitchFor || null} />
                   <div className="mt-3 flex gap-3 font-mono text-[10px] text-dim">
                     <button className="hover:text-bad" title="Hide this brand for this creator (agency link, own merch, collab credit)" onClick={() => reject(c.brand_id, "pair")}>not a sponsor of @{creator.handle}</button>
-                    <button className="hover:text-bad" title="Never a sponsor for anyone (music library, agency, vendor). Sent for review." onClick={() => reject(c.brand_id, "brand")}>never a sponsor</button>
+                    <button className="hover:text-bad" title="Never a sponsor for anyone (music library, agency, vendor). Sent for review." onClick={() => reject(c.brand_id, "brand")}>Never a sponsor</button>
                   </div>
                 </div>
               )}

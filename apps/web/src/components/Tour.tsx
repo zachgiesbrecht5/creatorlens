@@ -40,7 +40,7 @@ export function Tour({ id, steps }: { id: string; steps: TourStep[] }) {
       <div className="tour-body">{step.body}</div>
       <div className="tour-actions">
         <span className="num text-[10px] text-dim">{i + 1} of {present.length}</span>
-        <span className="flex gap-2"><button onClick={finish} className="tour-skip">skip</button><button onClick={() => (last ? finish() : setI(i + 1))} className="tour-next">{last ? "got it" : "next"}</button></span>
+        <span className="flex gap-2"><button onClick={finish} className="tour-skip">Skip</button><button onClick={() => (last ? finish() : setI(i + 1))} className="tour-next">{last ? "Got it" : "Next"}</button></span>
       </div>
     </div>
   );

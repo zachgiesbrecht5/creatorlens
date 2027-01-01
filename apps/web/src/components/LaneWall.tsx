@@ -28,8 +28,8 @@ export function LaneWall({ brands, roster }: { brands: LaneBrand[]; roster: Rost
   if (!brands.length) return <div className="card p-6 text-[13px] text-muted">Nothing yet: the lane is thin in the index. Run a neighborhood or two and this fills in.</div>;
   return (
     <div className="lw">
-      <div className="lw-tools"><div className="flex items-center gap-3"><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="filter brands or categories" className="input-flat !w-72 !py-1.5 text-[13px]" /><label className="num flex items-center gap-1.5 text-[11px] text-muted"><input type="checkbox" checked={cleanOnly} onChange={(e) => setCleanOnly(e.target.checked)} /> hide brands pitched in the last 90 days or excluded</label></div><span className="num text-[11px] text-dim">{shown.length} brands</span></div>
-      <div className="lw-head"><span>brand</span><span>who they pay in the lane</span><span>deals</span><span>last</span><span>contact</span><span>tracker</span></div>
+      <div className="lw-tools"><div className="flex flex-wrap items-center gap-x-3 gap-y-1.5"><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter brands or categories" className="input-flat !w-72 max-w-full !py-1.5 text-[13px]" /><label className="num flex items-center gap-1.5 text-[11px] text-muted"><input type="checkbox" checked={cleanOnly} onChange={(e) => setCleanOnly(e.target.checked)} /> Hide brands pitched in the last 90 days or excluded</label></div><span className="num text-[11px] text-dim">{shown.length} brands</span></div>
+      <div className="lw-head"><span>Brand</span><span>Who they pay in the lane</span><span>Deals</span><span>Last</span><span>Contact</span><span>Tracker</span></div>
       {shown.map((b, idx) => {
         const isOpen = open === b.brand_id;
         const proof = b.creators[0];
@@ -40,7 +40,7 @@ export function LaneWall({ brands, roster }: { brands: LaneBrand[]; roster: Rost
               <span className="lw-people">{b.creators.map((c) => <span key={c.id} className="lw-person" title={`${c.name} · ${fmtK(c.followers)}`}>{c.avatar ? <img src={c.avatar} alt="" /> : <span className="lw-fav-blank" style={{ borderRadius: "50%" }} />}</span>)}<span className="num ml-2 text-[11px] text-muted">{b.creators.length} creator{b.creators.length === 1 ? "" : "s"}</span></span>
               <span className="num text-[12px]">{b.deals}</span>
               <span className="num text-[11.5px] text-muted">{mon(b.last)}</span>
-              <span className="num text-[11px]">{b.contacts > 0 ? <span className="text-ok">{b.contacts} on file</span> : <span className="text-dim">find →</span>}</span>
+              <span className="num text-[11px]">{b.contacts > 0 ? <span className="text-ok">{b.contacts} on file</span> : <span className="text-dim">Find →</span>}</span>
               <span><TrackerChip s={b.tracker} /></span>
             </button>
             {isOpen && (

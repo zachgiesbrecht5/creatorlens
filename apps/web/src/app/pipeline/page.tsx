@@ -18,9 +18,9 @@ export default async function Pipeline() {
   const order = ["negotiating", "replied", "pitched", "closed", "dead"];
   const closedValue = (groups.closed || []).reduce((s, r) => s + Number(r.deal_value || 0), 0);
   return (
-    <div className="mx-auto max-w-5xl">
+    <div>
       <div className="mb-6 flex items-end justify-between gap-4">
-        <div><div className="label mb-1.5">Pipeline</div><h1 className="h2">Every pitch, where it stands</h1><p className="mt-1 text-sm text-muted">Tap the stage as things move. Closed and negotiating rows take a dollar figure. This feeds the monthly updates you send your creators.</p></div>
+        <div><h1 className="h2">Every pitch, where it <em>stands</em></h1><p className="mt-1 text-sm text-muted">Tap the stage as things move. Closed and negotiating rows take a dollar figure. This feeds the monthly updates you send your creators.</p></div>
         <div className="text-right"><div className="num text-[22px] font-semibold">{(rows || []).length}</div><div className="num text-[10.5px] text-muted">pitches · {closedValue ? `$${closedValue.toLocaleString()} closed` : "nothing closed yet"}</div></div>
       </div>
       {order.filter((k) => groups[k]?.length).map((k) => (

@@ -18,14 +18,14 @@ export default async function MyPitched() {
   const thisWeek = rows.filter((x) => (x.date_sent || "") >= weekAgo);
   const convo = rows.filter((x) => x.stage === "conversation");
   return (
-    <div className="mx-auto max-w-5xl">
-      {preview && <div className="mb-4 flex items-center justify-between rounded-lg border border-warn/40 bg-warn/10 px-4 py-2 text-[12.5px]"><span>Previewing as <b>{r.name}</b>.</span><a href="/api/portal/preview?clear=1" className="num text-[11px] text-accent hover:underline">end preview</a></div>}
-      <div className="mb-5"><div className="label mb-1"><Link href="/me" className="hover:text-accent">Home</Link> · pitched</div><h1 className="h1">{thisWeek.length} brand{thisWeek.length === 1 ? "" : "s"} pitched this week</h1><p className="mt-1 text-[14px] text-muted">{rows.length} brands your team has pitched for you in the last 60 days, and where each one stands. If you're already making content a brand here would want, tell your manager; it moves the conversation.</p></div>
-      <div className="grid gap-3 sm:grid-cols-4">
-        {STAGES.map((s) => { const n = rows.filter((x) => x.stage === s.key).length; return <div key={s.key} className="card p-4"><div className="num text-[10px] uppercase tracking-[0.12em] text-muted">{s.label}</div><div className={`mt-1 text-[22px] font-bold ${s.cls}`}>{n}</div><div className="num text-[10.5px] text-dim">{s.hint}</div></div>; })}
+    <div>
+      {preview && <div className="mb-4 flex items-center justify-between rounded-lg border border-warn/40 bg-warn/10 px-4 py-2 text-[12.5px]"><span>Previewing as <b>{r.name}</b>.</span><a href="/api/portal/preview?clear=1" className="num text-[11px] text-accent hover:underline">End preview</a></div>}
+      <div className="mb-5"><div className="label mb-1"><Link href="/me" className="hover:text-accent">Home</Link> · pitched</div><h1 className="h2">{thisWeek.length} brand{thisWeek.length === 1 ? "" : "s"} pitched <em>this week</em></h1><p className="mt-1 text-[14px] text-muted">{rows.length} brands your team has pitched for you in the last 60 days, and where each one stands. If you're already making content a brand here would want, tell your manager; it moves the conversation.</p></div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {STAGES.map((s) => { const n = rows.filter((x) => x.stage === s.key).length; return <div key={s.key} className="card p-4"><div className="label">{s.label}</div><div className={`mt-1 text-[22px] font-bold ${s.cls}`}>{n}</div><div className="num text-[10.5px] text-dim">{s.hint}</div></div>; })}
       </div>
       {convo.length > 0 && (
-        <div className="card mt-4 p-5" style={{ borderTop: "3px solid #1f9d55" }}>
+        <div className="card mt-4 p-5">
           <div className="label mb-1">In conversation</div>
           <p className="mb-3 text-[13px] text-muted">These brands replied. Content that fits them in the next few weeks is the strongest thing you can do for the deal.</p>
           <div className="flex flex-wrap gap-2">{convo.sort((a, b) => String(b.date_sent).localeCompare(String(a.date_sent))).map((x) => <span key={x.brand} className="rounded-full border border-ok/40 bg-okSoft/60 px-3 py-1 text-[13px]"><b>{x.brand}</b><span className="num ml-1.5 text-[10.5px] text-muted">{x.status} · {dShort(x.date_sent)}</span></span>)}</div>

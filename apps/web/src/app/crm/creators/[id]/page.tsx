@@ -52,25 +52,17 @@ export default async function CreatorPage({ params }: { params: Promise<{ id: st
   ); };
   return (
     <>
-      <CrmTop tab="creators" status={data.status} />
-      <div className="cp-top">
-        <Face src={c.avatar} name={c.name} className="face" />
-        <div>
-          <h1>{c.name}</h1>
-          {(c.handle || !c.active) && <p>{[c.handle ? `@${c.handle}` : "", c.active ? "" : "left the roster"].filter(Boolean).join(", ")}</p>}
-        </div>
-        <div className="tools">
-          {me.admin && <ManagerPick creatorId={c.id} managerId={c.managerId} people={data.people.map((p) => ({ id: p.id, name: p.name }))} />}
-          <Link className="crm-btn" href={`/creators/${c.id}`}>Pitch list</Link>
-        </div>
-      </div>
+      <CrmTop tab="creators" status={data.status} face={<Face src={c.avatar} name={c.name} className="face" />} title={<>{c.first}{c.name.length > c.first.length && <> <em>{c.name.slice(c.first.length + 1)}</em></>}</>} sub={[c.handle ? `@${c.handle}` : "", c.active ? "" : "left the roster"].filter(Boolean).join(", ") || undefined}>
+        {me.admin && <ManagerPick creatorId={c.id} managerId={c.managerId} people={data.people.map((p) => ({ id: p.id, name: p.name }))} />}
+        <Link className="crm-btn" href={`/creators/${c.id}`}>Pitch list</Link>
+      </CrmTop>
 
       <div className="cp">
         <div>
           <div className="year" role="list" aria-label="Booked by month">
             {perMonth.map((x) => { const gap = c.active && !x.n && (x.m === thisMonth || (x.m === nextMonth && lateInMonth)); return (
               <div key={x.m} role="listitem" title={`${monthName(x.m + "-01", true)}: ${x.n ? `${x.n} ${x.n === 1 ? "deal" : "deals"}, ${x.text}` : "nothing booked"}`} {...(x.m === thisMonth ? { "data-now": "" } : {})} {...(gap ? { "data-gap": "" } : {})}>
-                <i style={{ height: x.n ? Math.round(6 + 40 * (x.sum / tallest)) : 2 }} />
+                <i style={{ height: x.n ? Math.round(10 + 86 * (x.sum / tallest)) : 4 }} />
                 <span>{monthName(x.m + "-01")}</span>
               </div>
             ); })}

@@ -43,8 +43,8 @@ export default async function MyFeed() {
   while (o < own.length && items.length) items.push(own[o++]);
   return (
     <div className="mx-auto max-w-md">
-      {preview && <div className="mb-3 flex items-center justify-between rounded-lg border border-warn/40 bg-warn/10 px-4 py-2 text-[12.5px]"><span>Previewing as <b>{r.name}</b>.</span><a href="/api/portal/preview?clear=1" className="num text-[11px] text-accent hover:underline">end preview</a></div>}
-      <div className="mb-3 flex items-end justify-between gap-3"><div><div className="label mb-0.5">Feed</div><h1 className="text-[17px] font-semibold tracking-tight">Your lane, one post at a time</h1></div><Link href="/me/watchlist" className="num text-[11px] text-accent hover:underline">the brief →</Link></div>
+      {preview && <div className="mb-3 flex items-center justify-between rounded-lg border border-warn/40 bg-warn/10 px-4 py-2 text-[12.5px]"><span>Previewing as <b>{r.name}</b>.</span><a href="/api/portal/preview?clear=1" className="num text-[11px] text-accent hover:underline">End preview</a></div>}
+      <div className="mb-3 flex items-end justify-between gap-3"><div><h1 className="text-[22px] font-bold tracking-[-0.035em]">Your lane, one post <em>at a time</em></h1></div><Link href="/me/watchlist" className="num text-[11px] text-accent hover:underline">The brief →</Link></div>
       <Feed items={items} first={r.name.split(" ")[0]} />
     </div>
   );

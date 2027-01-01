@@ -40,7 +40,7 @@ export function ScanProgress({ jobId, initialStatus, compact }: { jobId: string;
           {!failed && <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-accent" />}
           <span className={failed ? "text-bad" : ""}>{title}</span>
         </div>
-        <span className="num text-[10px] uppercase tracking-wider text-dim">{status.replace("_", " ")}</span>
+        <span className="label">{status.replace("_", " ")}</span>
       </div>
       {!failed && <div className="scanbar mt-3"><span /></div>}
       <p className={`mt-2 text-sm ${failed ? "text-bad" : "text-muted"}`}>{msg}</p>

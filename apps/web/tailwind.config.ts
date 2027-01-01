@@ -1,35 +1,42 @@
 import type { Config } from "tailwindcss";
+// The sky look: violet ink on white glass, rose for anything you can press. Every text colour here was measured against
+// the clouds behind it and passes 4.5:1, on a card and on the bare sky. Going any lighter breaks that.
 export default {
   content: ["./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
-        bg: "#f7f7f8",
+        bg: "#e6e6fb",
         surface: "#ffffff",
-        surface2: "#f1f2f4",
-        line: "#e4e6ea",
-        line2: "#cfd3d9",
-        fg: "#0b0d12",
-        muted: "#5b6472",
-        dim: "#8b93a1",
-        accent: "#2f5bff",
-        accent2: "#1d3fd6",
-        accentSoft: "#e9eeff",
-        ok: "#12854f",
-        okSoft: "#e3f5ec",
-        warn: "#b26a00",
-        warnSoft: "#fff3dd",
-        bad: "#c8362e",
-        badSoft: "#fdebea",
+        surface2: "#f4f2fc",
+        line: "#e5e1f4",
+        line2: "#cdc7e8",
+        fg: "#2b2946",
+        muted: "#4f4c74",
+        dim: "#5f5c85",
+        accent: "#a8266b",
+        accent2: "#891c56",
+        accentSoft: "#fdeaf2",
+        ok: "#17775f",
+        okSoft: "#dbf5ee",
+        warn: "#935a00",
+        warnSoft: "#fff0d8",
+        blush: "#e0568f", // an outline under the pointer, never text
+        grape: "#7056bf", // the second badge colour, next to the accent
+        bad: "#c02b3f",
+        badSoft: "#fde7ea",
       },
       fontFamily: {
         sans: ["var(--font-sans)", "Inter", "system-ui", "sans-serif"],
-        mono: ["var(--font-mono)", "JetBrains Mono", "ui-monospace", "monospace"],
+        // One voice across the app. The typewriter face is for receipts only, and lives in globals.css as --font-mono.
+        mono: ["var(--font-sans)", "Inter", "system-ui", "sans-serif"],
+        display: ["var(--font-display)", "Instrument Serif", "Georgia", "serif"],
       },
+      borderRadius: { sm: "6px", DEFAULT: "8px", md: "10px", lg: "14px", xl: "20px", "2xl": "26px" },
       boxShadow: {
-        card: "0 1px 2px rgba(11,13,18,0.04), 0 0 0 1px rgba(11,13,18,0.04)",
-        pop: "0 12px 32px -8px rgba(11,13,18,0.18), 0 0 0 1px rgba(11,13,18,0.06)",
-        focus: "0 0 0 3px rgba(47,91,255,0.18)",
+        card: "0 1px 1px rgba(91,79,150,.05), 0 12px 32px -18px rgba(91,79,150,.32)",
+        pop: "0 24px 56px -18px rgba(72,60,130,.42), 0 0 0 1px rgba(255,255,255,.7)",
+        focus: "0 0 0 3px rgba(224,86,148,.24)",
       },
       keyframes: {
         sweep: { "0%": { transform: "translateX(-100%)" }, "100%": { transform: "translateX(300%)" } },

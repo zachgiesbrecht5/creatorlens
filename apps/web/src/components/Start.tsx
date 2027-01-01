@@ -101,12 +101,11 @@ export function Start({ initialRoster, isHouse }: { initialRoster: Roster[]; isH
       <Tour id="start" steps={START_TOUR} />
       <div className="st-hero">
         <div>
-          <div className="label mb-2">Start here</div>
-          <h1 className="h1">Who do you represent?</h1>
+          <h1 className="h1">Who do you <em>represent?</em></h1>
           <p className="mt-3 max-w-md text-[15px] leading-relaxed text-muted">Add a creator. We'll find three others in their lane and print them for free, so you can see who's paying creators like yours before you pitch anyone.</p>
           <div className="mt-6 flex flex-wrap items-center gap-2" data-tour="add">
-            <div className="flex rounded-md bg-surface2 p-0.5 font-mono text-[12px]">
-              {(["instagram", "youtube"] as const).map((p) => <button key={p} onClick={() => setPlatform(p)} className={`rounded px-3 py-1.5 ${platform === p ? "bg-surface text-fg shadow-card" : "text-muted hover:text-fg"}`}>{p === "youtube" ? "YouTube" : "Instagram"}</button>)}
+            <div className="seg seg-lg">
+              {(["instagram", "youtube"] as const).map((p) => <button key={p} onClick={() => setPlatform(p)} className={platform === p ? "on" : ""}>{p === "youtube" ? "YouTube" : "Instagram"}</button>)}
             </div>
             <input value={handle} onChange={(e) => setHandle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handle.trim() && add()} placeholder={platform === "youtube" ? "@channel" : "@username"} className="input-flat !w-56 font-mono" />
             <button onClick={add} disabled={busy || !handle.trim()} className="btn-dark">{busy ? "Looking up…" : "Add to roster"}</button>
@@ -121,7 +120,7 @@ export function Start({ initialRoster, isHouse }: { initialRoster: Roster[]; isH
                   {hoods[r.id]?.status === "done" && <em>{hoods[r.id].candidates.length}</em>}
                 </button>
               ))}
-              <Link href="/creators" className="st-chip st-chip-ghost">edit roster →</Link>
+              <Link href="/creators" className="st-chip st-chip-ghost">Edit roster →</Link>
             </div>
           )}
         </div>
@@ -141,7 +140,7 @@ export function Start({ initialRoster, isHouse }: { initialRoster: Roster[]; isH
                 <div className="num text-[11px] text-muted">@{current.handle} · {fmt(current.followers)} · {current.platform === "youtube" ? "YouTube" : "Instagram"}</div>
               </div>
             </div>
-            {hood?.status === "done" && <button onClick={() => explore(current.id, true)} className="btn-ghost !py-1.5 !text-[12px]">find three more ↻</button>}
+            {hood?.status === "done" && <button onClick={() => explore(current.id, true)} className="btn-ghost !py-1.5 !text-[12px]">Find three more ↻</button>}
           </div>
 
           <HoodCards hood={hood} from="/start" />

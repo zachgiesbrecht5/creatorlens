@@ -60,7 +60,7 @@ export default async function PublicPrint({ params }: P) {
       <div className="mt-6 rounded-xl bg-fg p-5 text-white">
         <div className="text-[15px] font-semibold">Who to email at these brands, the post that proves each deal, and a pitch written for your creator.</div>
         <div className="mt-1 text-[13px] text-white/70">That's the paid side of the print. Free to start.</div>
-        <Link href={`/login?next=/c/${platform}/${c.handle}`} className="mt-3 inline-block rounded-md bg-white px-4 py-2 text-[13px] font-semibold text-fg">Open the full print →</Link>
+        <Link href={`/login?next=/c/${platform}/${c.handle}`} className="mt-3 inline-block rounded-full bg-white px-4 py-2 text-[13px] font-semibold text-fg">Open the full print →</Link>
       </div>
     </div>
   );

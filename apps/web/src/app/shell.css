@@ -1,0 +1,79 @@
+/* ── The frame around every page ───────────────────────────
+   Signed in: a glass menu down the left, the date and the account along the top. On a phone the menu is a sheet.
+   Signed out: one line with the logo and a way in. */
+.app { --side: 218px; max-width: 1480px; margin: 0 auto; }
+.app-main { min-width: 0; margin-left: calc(var(--side) + 18px); padding: 14px 30px 0 22px; }
+.app-main > main { max-width: 1160px; margin: 0 auto; padding: 18px 0 40px; }
+
+/* every page in the frame opens the same way: same left edge, same size of title */
+.app-main h1.h1, .app-main h1.h2 { font-size: 32px; line-height: 1.1; letter-spacing: -.04em; }
+.app-main h1 + p { max-width: 76ch; }
+.app-main h2.h2 { font-size: 21px; line-height: 1.2; letter-spacing: -.032em; }
+.app-main .st-hero h1.h1 { font-size: clamp(34px, 4vw, 48px); line-height: 1.04; }
+
+.side-nav { position: fixed; top: 0; bottom: 0; width: calc(var(--side) + 18px); padding: 16px 0 16px 18px; display: flex; flex-direction: column; gap: 14px; z-index: 30; }
+.side-brand { padding: 2px 6px; border-radius: 12px; align-self: flex-start; }
+.side-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; border-radius: 22px; background: rgba(255,255,255,.6); border: 1px solid var(--edge); box-shadow: var(--shade); backdrop-filter: blur(18px) saturate(1.25); -webkit-backdrop-filter: blur(18px) saturate(1.25); overflow: hidden; }
+.side-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; scrollbar-width: none; overscroll-behavior: contain; }
+.side-scroll::-webkit-scrollbar { display: none; }
+.nav-group { list-style: none; margin: 0; padding: 0; }
+.nav-group + .nav-group, .nav-rest { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(160,148,208,.22); }
+.nav-item { display: flex; align-items: center; gap: 11px; min-height: 37px; padding: 0 11px; border-radius: 12px; font-size: 13.5px; font-weight: 500; letter-spacing: -.008em; color: #413e63; cursor: pointer; transition: background .15s, color .15s; }
+.nav-item svg { flex: none; opacity: .82; }
+.nav-item:hover { background: rgba(255,255,255,.75); color: var(--ink); }
+.nav-item[aria-current="page"] { color: #fff; font-weight: 600; background: var(--here); box-shadow: 0 10px 22px -12px rgba(216,79,139,.95), inset 0 1px 0 rgba(255,255,255,.35); }
+.nav-item[aria-current="page"] svg { opacity: 1; }
+.nav-rest summary { list-style: none; } .nav-rest summary::-webkit-details-marker { display: none; }
+.nav-caret { margin-left: auto; transition: transform .15s; } .nav-rest[open] .nav-caret { transform: rotate(180deg); }
+.nav-rest ul { list-style: none; margin: 2px 0 0; padding: 0 0 4px; }
+.nav-small { display: block; padding: 6px 11px 6px 40px; border-radius: 10px; font-size: 13px; color: var(--muted); }
+.nav-small:hover { background: rgba(255,255,255,.75); color: var(--ink); } .nav-small[aria-current="page"] { color: var(--accent); font-weight: 600; background: rgba(255,255,255,.7); }
+
+/* the year's goal, at the foot of the menu */
+.goal-pulse { display: grid; gap: 4px; padding: 13px 18px 16px; border-top: 1px solid rgba(160,148,208,.22); font-size: 12px; color: var(--muted); line-height: 1.4; }
+.goal-pulse:hover { background: rgba(255,255,255,.45); }
+.gp-l { font-weight: 600; color: var(--ink); }
+.goal-pulse b { font-size: 24px; font-weight: 700; letter-spacing: -.045em; line-height: 1.05; color: var(--ink); }
+.bar { display: block; height: 6px; border-radius: 3px; background: rgba(150,138,200,.2); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 3px; background: var(--flow); }
+.goal-pulse .bar { margin: 3px 0 4px; }
+
+/* along the top */
+.top-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; }
+.top-pills, .top-right { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.top-pill { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 13px; border-radius: 15px; background: rgba(255,255,255,.66); border: 1px solid var(--edge); font-size: 12.5px; font-weight: 500; color: #413e63; white-space: nowrap; }
+.top-pill svg { color: var(--rose-2); }
+a.top-pill:hover { background: #fff; }
+.round-btn { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 50%; background: rgba(255,255,255,.72); border: 1px solid var(--edge); color: var(--ink); }
+.account { position: relative; }
+.account summary { display: flex; align-items: center; gap: 4px; padding: 3px 8px 3px 3px; border-radius: 18px; background: rgba(255,255,255,.66); border: 1px solid var(--edge); list-style: none; cursor: pointer; color: var(--muted); }
+.account summary::-webkit-details-marker { display: none; } .account summary:hover { background: #fff; }
+.account img, .account .face-blank { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; }
+.account-menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 60; min-width: 212px; padding: 8px; border-radius: 16px; background: #fff; box-shadow: 0 24px 56px -18px rgba(72,60,130,.42), 0 0 0 1px rgba(160,148,208,.18); }
+.account-menu p { padding: 8px 10px 10px; margin-bottom: 4px; border-bottom: 1px solid var(--line); font-size: 13px; } .account-menu p b { display: block; font-weight: 600; } .account-menu p span { font-size: 12px; color: var(--muted); }
+.account-menu a, .account-menu button { display: block; width: 100%; padding: 8px 10px; border-radius: 10px; font-size: 13.5px; text-align: left; } .account-menu a:hover, .account-menu button:hover { background: var(--lift); }
+.face-blank { display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: 50%; background: linear-gradient(135deg, #ffd9e8, #ded5ff 55%, #cfe0ff); color: #55487f; font-size: 11px; font-weight: 600; }
+
+.page-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; max-width: 1160px; margin: 0 auto; padding: 22px 0 84px; font-size: 12px; color: var(--muted); }
+
+/* signed out */
+.visit { padding: 0 max(24px, calc(50% - 576px)); overflow-x: clip; }
+.visit-bar { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 0; } .visit-bar nav { display: flex; align-items: center; gap: 6px; }
+.visit-link { padding: 8px 14px; border-radius: 18px; font-size: 13.5px; font-weight: 500; } .visit-link:hover { background: rgba(255,255,255,.6); }
+.visit > main { padding: 22px 0 30px; }
+
+.phone-bar, .phone-menu { display: none; }
+@media (max-width: 1023px) {
+  .side-nav, .top-bar { display: none; }
+  .app-main { margin-left: 0; padding: 0 16px; }
+  .app-main > main { padding-top: 10px; }
+  .phone-bar { position: sticky; top: 0; z-index: 50; display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; isolation: isolate; }
+  .phone-bar::before { content: ""; position: absolute; inset: 0 0 -12px; z-index: -1; background: linear-gradient(rgba(214,228,253,.94), rgba(222,224,252,.8)); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); -webkit-mask: linear-gradient(#000 72%, transparent); mask: linear-gradient(#000 72%, transparent); }
+  .phone-menu { position: fixed; inset: 58px 0 0; z-index: 45; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; padding: 8px 14px calc(24px + env(safe-area-inset-bottom)); background: linear-gradient(160deg, #dbe6fe, #ece5fb 55%, #fae6f2); overscroll-behavior: contain; }
+  .phone-menu nav { padding: 8px; border-radius: 20px; background: rgba(255,255,255,.7); border: 1px solid var(--edge); }
+  .phone-menu .nav-item { min-height: 46px; font-size: 15px; } .phone-menu .nav-small { padding-block: 10px; font-size: 14px; }
+  .phone-menu .goal-pulse { border: 1px solid var(--edge); border-radius: 20px; background: rgba(255,255,255,.7); }
+  .phone-account { display: flex; flex-wrap: wrap; gap: 8px; } .phone-account a, .phone-account button { padding: 10px 16px; border-radius: 20px; background: rgba(255,255,255,.7); border: 1px solid var(--edge); font-size: 14px; font-weight: 500; }
+  .app-main h1.h1, .app-main h1.h2 { font-size: 28px; }
+  .visit { padding: 0 max(16px, calc(50% - 576px)); }
+}

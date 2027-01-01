@@ -12,5 +12,5 @@ export function SoundToggle({ creatorId, url, isSound }: { creatorId: string; ur
     setBusy(false);
     if (r.ok) { setSound(!sound); window.location.reload(); }
   }
-  return <button onClick={flip} disabled={busy} className="num mt-2 text-[10px] text-dim hover:text-accent">{busy ? "saving…" : sound ? "actually, they do say this" : "not them talking (trending sound)"}</button>;
+  return <button onClick={flip} disabled={busy} className="num mt-2 text-[10px] text-dim hover:text-accent">{busy ? "Saving…" : sound ? "Actually, they do say this" : "Not them talking (trending sound)"}</button>;
 }

@@ -12,8 +12,8 @@ export default async function InboxPage() {
     admin.from("google_connections").select("email").eq("user_id", profile.id).maybeSingle(),
   ]);
   return (
-    <div className="mx-auto max-w-5xl">
-      <div className="mb-5"><div className="label mb-1">Inbox</div><h1 className="h1">Confirmations to review</h1><p className="mt-1 text-[14px] text-muted">Every hour the watcher reads the last two days of your inbox (read-only) for campaign confirmations, scope and fee changes, invoices and payments, and invitations that mention one of your creators. Approve a card to put it on the creator's page; dismiss what's wrong. Nothing reaches a creator until you approve it.</p></div>
+    <div>
+      <div className="mb-5"><h1 className="h2">Confirmations to <em>review</em></h1><p className="mt-1 text-[14px] text-muted">Every hour the watcher reads the last two days of your inbox (read-only) for campaign confirmations, scope and fee changes, invoices and payments, and invitations that mention one of your creators. Approve a card to put it on the creator's page; dismiss what's wrong. Nothing reaches a creator until you approve it.</p></div>
       <InboxQueue items={(items || []) as any} roster={roster || []} watch={!!(profile as any).inbox_watch} note={(profile as any).inbox_note || null} gmailConnected={!!gc} />
     </div>
   );

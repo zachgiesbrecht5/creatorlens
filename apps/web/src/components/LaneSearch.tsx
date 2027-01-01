@@ -30,10 +30,10 @@ export function LaneSearch({ platform: initial, onFollowed, compact = false, aut
   }
   return (
     <div className="relative text-left">
-      <div className={`flex items-center gap-2 rounded-lg border border-line2 bg-surface shadow-card transition focus-within:border-accent ${compact ? "p-1" : "p-1.5"}`}>
+      <div className={`flex flex-wrap items-center gap-2 rounded-[24px] border border-line2 bg-surface shadow-card transition focus-within:border-[#e0568f] ${compact ? "p-1" : "p-1.5"}`}>
         <div className="seg"><button className={platform === "instagram" ? "on" : ""} onClick={() => setPlatform("instagram")}>Instagram</button><button className={platform === "youtube" ? "on" : ""} onClick={() => setPlatform("youtube")}>YouTube</button></div>
-        <input value={q} onChange={(e) => setQ(e.target.value)} autoFocus={autoFocus} placeholder="@handle or profile link" className={`min-w-0 flex-1 bg-transparent px-2 font-mono outline-none placeholder:text-dim ${compact ? "text-[13px]" : "text-[14px]"}`} onKeyDown={(e) => e.key === "Enter" && q.trim() && go(q.trim())} />
-        <button onClick={() => q.trim() && go(q.trim())} disabled={busy || !q.trim()} className="btn-dark !py-1.5 !text-[12.5px] disabled:opacity-50">{busy ? "…" : "scan"}</button>
+        <input value={q} onChange={(e) => setQ(e.target.value)} autoFocus={autoFocus} placeholder="@handle or profile link" className={`min-w-0 flex-1 basis-[150px] bg-transparent px-2 font-mono outline-none placeholder:text-dim ${compact ? "text-[13px]" : "text-[14px]"}`} onKeyDown={(e) => e.key === "Enter" && q.trim() && go(q.trim())} />
+        <button onClick={() => q.trim() && go(q.trim())} disabled={busy || !q.trim()} className="btn-dark !py-1.5 !text-[12.5px] disabled:opacity-50">{busy ? "…" : "Scan"}</button>
       </div>
       {msg && <div className="num mt-1.5 text-[11px] text-muted">{msg}</div>}
       {(hits.length > 0 || looking) && (
@@ -45,7 +45,7 @@ export function LaneSearch({ platform: initial, onFollowed, compact = false, aut
                 <span className="min-w-0 flex-1"><span className="block truncate text-[13.5px] font-medium">{h.display_name || h.handle}</span><span className="num block text-[10.5px] text-muted">@{h.handle}{h.followers ? ` · ${fmtN(h.followers)}` : ""}{h.cached ? " · printed, opens now" : " · prints in a few minutes"}</span></span>
               </button>
             </li>))}
-          {looking && <li className="num px-4 py-2 text-[10.5px] text-dim">asking {platform === "youtube" ? "YouTube" : "Instagram"}…</li>}
+          {looking && <li className="num px-4 py-2 text-[10.5px] text-dim">Asking {platform === "youtube" ? "YouTube" : "Instagram"}…</li>}
         </ul>
       )}
     </div>

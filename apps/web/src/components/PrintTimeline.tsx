@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 export type TL = { brand_id: string; brand: string; category: string | null; months: string[]; why: string | null; season: string | null; repeat: boolean; deals: number };
 
 const COLORS: Record<string, string> = {
-  Tech: "#2f5bff", Food: "#e07a2f", Fashion: "#b13589", Home: "#0e6b45", Beauty: "#d64577", Business: "#5b6472", Travel: "#1f9ecf", Entertainment: "#7c3aed", Wellness: "#2bb673", Fitness: "#ef4444", Sports: "#f59e0b", Finance: "#0b0d12", Auto: "#374151", Baby: "#f472b6", Health: "#10b981", Lifestyle: "#8b5cf6", Pets: "#a16207", Education: "#0ea5e9", Outdoors: "#4d7c0f", Gaming: "#6366f1", Coffee: "#78350f", DIY: "#b45309",
+  Tech: "#5f7fe0", Food: "#ee8a5c", Fashion: "#c63a80", Home: "#2f9d86", Beauty: "#ea6b9f", Business: "#8d87ab", Travel: "#4aa9cf", Entertainment: "#7d5cc9", Wellness: "#55b98f", Fitness: "#e5606f", Sports: "#e0a53d", Finance: "#2b2946", Auto: "#5d5a80", Baby: "#f2a0c0", Health: "#35b39a", Lifestyle: "#a88cec", Pets: "#b98a4a", Education: "#4f9fe6", Outdoors: "#7f9d4a", Gaming: "#6f6fe0", Coffee: "#8f5f42", DIY: "#cf7f3a",
 };
 const color = (c: string | null) => (c && COLORS[c]) || "#8b93a1";
 
@@ -42,9 +42,9 @@ export function PrintTimeline({ items, onPick }: { items: TL[]; onPick?: (brandI
             const [y, mm] = m.split("-"); const jan = mm === "01"; const s = seasons.find((s) => s.m === mm);
             return (
               <g key={m}>
-                <line x1={x(i)} x2={x(i)} y1={TOP - 6} y2={H - 6} stroke={jan ? "#cfd3d9" : "#eceef2"} strokeDasharray={jan ? undefined : "2 3"} />
-                {(mm === "01" || mm === "07") && <text x={x(i)} y={12} textAnchor="middle" fontFamily="var(--font-mono)" fontSize="9.5" fill="#8b93a1">{mm === "01" ? y : `mid ${y}`}</text>}
-                {s && i % 12 === months.findIndex((q) => q.endsWith(`-${s.m}`)) % 12 && <text x={x(i)} y={H - 0} textAnchor="middle" fontFamily="var(--font-mono)" fontSize="8.5" fill="#b0b5be">{s.l}</text>}
+                <line x1={x(i)} x2={x(i)} y1={TOP - 6} y2={H - 6} stroke={jan ? "#cdc7e8" : "#ebe7f6"} strokeDasharray={jan ? undefined : "2 3"} />
+                {(mm === "01" || mm === "07") && <text x={x(i)} y={12} textAnchor="middle" fontFamily="var(--font-mono)" fontSize="9.5" fill="#5f5c85">{mm === "01" ? y : `mid ${y}`}</text>}
+                {s && i % 12 === months.findIndex((q) => q.endsWith(`-${s.m}`)) % 12 && <text x={x(i)} y={H - 0} textAnchor="middle" fontFamily="var(--font-mono)" fontSize="8.5" fill="#6a6790">{s.l}</text>}
               </g>
             );
           })}
@@ -53,10 +53,10 @@ export function PrintTimeline({ items, onPick }: { items: TL[]; onPick?: (brandI
             const idx = r.months.map((m) => months.indexOf(m)).filter((i) => i >= 0).sort((a, b) => a - b);
             return (
               <g key={r.brand_id} style={{ cursor: onPick ? "pointer" : "default" }} onClick={() => onPick?.(r.brand_id)}>
-                <text x={LEFT - 8} y={cy + 3.5} textAnchor="end" fontFamily="var(--font-sans), Inter, sans-serif" fontSize="10.5" fontWeight="500" fill="#0b0d12">{r.brand.length > 16 ? r.brand.slice(0, 15) + "…" : r.brand}</text>
+                <text x={LEFT - 8} y={cy + 3.5} textAnchor="end" fontFamily="var(--font-sans), Inter, sans-serif" fontSize="10.5" fontWeight="500" fill="#2b2946">{r.brand.length > 16 ? r.brand.slice(0, 15) + "…" : r.brand}</text>
                 {idx.length > 1 && <line x1={x(idx[0])} x2={x(idx[idx.length - 1])} y1={cy} y2={cy} stroke={color(r.category)} strokeOpacity=".25" strokeWidth="3" strokeLinecap="round" />}
                 {idx.map((i) => (
-                  <circle key={i} cx={x(i)} cy={cy} r={hover?.b.brand_id === r.brand_id ? 5.5 : 4.5} fill={color(r.category)} stroke={r.repeat ? "#0b0d12" : "#fbfbfa"} strokeWidth={r.repeat ? 1.6 : 1.2}
+                  <circle key={i} cx={x(i)} cy={cy} r={hover?.b.brand_id === r.brand_id ? 5.5 : 4.5} fill={color(r.category)} stroke={r.repeat ? "#2b2946" : "#fffdfe"} strokeWidth={r.repeat ? 1.6 : 1.2}
                     onMouseEnter={() => setHover({ b: r, m: months[i] })} />
                 ))}
               </g>

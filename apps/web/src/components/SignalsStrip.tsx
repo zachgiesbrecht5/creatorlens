@@ -14,7 +14,7 @@ export function SignalsStrip({ matches, general }: { matches: MatchRow[]; genera
   if (!matches.length && !general.length) return null;
   return (
     <section className="mt-10">
-      <div className="mb-3 flex items-baseline justify-between"><div><div className="label">Signals</div><div className="text-[13px] text-muted">Brands that just signed a team, league or event. A regional deal means they need local creators within weeks.</div></div><Link href="/signals" className="num text-[11px] text-accent hover:underline">all signals →</Link></div>
+      <div className="mb-3 flex items-baseline justify-between"><div><div className="label">Signals</div><div className="text-[13px] text-muted">Brands that just signed a team, league or event. A regional deal means they need local creators within weeks.</div></div><Link href="/signals" className="num text-[11px] text-accent hover:underline">All signals →</Link></div>
       <div className="grid gap-3 md:grid-cols-3">
         {matches.slice(0, 3).map((m) => (
           <div key={m.id} className="card border-ok/50 p-4">
@@ -22,7 +22,7 @@ export function SignalsStrip({ matches, general }: { matches: MatchRow[]; genera
             <div className="num mt-0.5 text-[10.5px] text-muted">{m.signal.market}{m.signal.category ? ` · ${m.signal.category}` : ""}{m.signal.announced_at ? ` · ${new Date(m.signal.announced_at).toLocaleDateString()}` : ""}</div>
             <div className="mt-2 text-[12px] leading-snug"><b>{m.creator}</b>: {m.reason}</div>
             <div className="num mt-2 text-[10.5px] text-ok">{timing(m.signal)}</div>
-            <div className="mt-1 flex gap-3 num text-[10.5px]"><a href={m.signal.url} target="_blank" rel="noreferrer" className="text-dim hover:text-accent">announcement ↗</a>{m.signal.brand_id && <Link href={`/brands/${m.signal.brand_id}`} className="text-accent hover:underline">who to email →</Link>}</div>
+            <div className="mt-1 flex gap-3 num text-[10.5px]"><a href={m.signal.url} target="_blank" rel="noreferrer" className="text-dim hover:text-accent">Announcement ↗</a>{m.signal.brand_id && <Link href={`/brands/${m.signal.brand_id}`} className="text-accent hover:underline">Who to email →</Link>}</div>
           </div>
         ))}
         {general.slice(0, Math.max(0, 3 - Math.min(3, matches.length))).map((s) => (
@@ -31,7 +31,7 @@ export function SignalsStrip({ matches, general }: { matches: MatchRow[]; genera
             <div className="num mt-0.5 text-[10.5px] text-muted">{s.market}{s.category ? ` · ${s.category}` : ""}{s.announced_at ? ` · ${new Date(s.announced_at).toLocaleDateString()}` : ""}</div>
             {s.summary && <div className="mt-2 line-clamp-2 text-[11.5px] leading-snug text-dim">{s.summary}</div>}
             <div className="num mt-2 text-[10.5px] text-ok">{timing(s)}</div>
-            <a href={s.url} target="_blank" rel="noreferrer" className="num mt-1 inline-block text-[10.5px] text-dim hover:text-accent">announcement ↗</a>
+            <a href={s.url} target="_blank" rel="noreferrer" className="num mt-1 inline-block text-[10.5px] text-dim hover:text-accent">Announcement ↗</a>
           </div>
         ))}
       </div>

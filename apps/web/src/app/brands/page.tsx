@@ -97,13 +97,12 @@ export default async function Brands({ searchParams }: { searchParams: Promise<{
     rebooks = scoped.map((r) => ({ ...r, creator: cm.get(r.creator_id), brand: bm.get(r.brand_id) })).filter((r) => r.creator && r.brand && (!q || r.brand.name.toLowerCase().includes(q.toLowerCase())));
   }
 
-  const tabCls = (on: boolean) => `rounded-md px-3 py-1.5 transition ${on ? "bg-fg text-white shadow-card" : "text-muted hover:text-fg"}`;
+  const tabCls = (on: boolean) => (on ? "on" : "");
   return (
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="max-w-2xl">
-          <div className="label mb-1.5">Find brand partners</div>
-          <h1 className="h2">Brands</h1>
+          <h1 className="h2">Find brand <em>partners</em></h1>
           <p className="mt-1 text-[14px] text-muted">{insider ? "Who is paying creators right now, who's ramping up, and who keeps rebooking the same people. A booking is a separate run of sponsored posts by one creator." : "Brands seen sponsoring creators across the index. Scan a creator to see their deals and contacts."}</p>
         </div>
         <form className="flex w-full gap-2 sm:w-auto">
@@ -115,12 +114,12 @@ export default async function Brands({ searchParams }: { searchParams: Promise<{
 
       {insider && (
         <div className="mt-6 flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap items-center rounded-lg bg-surface2 p-1 text-[13.5px] font-semibold tracking-tight">
+          <div className="seg seg-lg">
             <Link href={href({ view: undefined })} className={tabCls(!view)}>Leaderboard</Link>
             <Link href={href({ view: "rebooking", sort: undefined })} className={tabCls(view === "rebooking")}>Rebooking now</Link>
             {seesAll && <Link href={href({ view: "map" })} className={tabCls(view === "map")}>Map</Link>}
           </div>
-          {seesAll && <div className="flex items-center rounded-lg bg-surface2 p-1 text-[13px] font-medium">
+          {seesAll && <div className="seg seg-lg">
             {([["", "Whole index"], ["mine", "My prints"]] as const).map(([v, l]) => <Link key={l} href={href({ scope: v || undefined })} className={tabCls((scope || "") === v)}>{l}</Link>)}
           </div>}
         </div>
@@ -130,7 +129,7 @@ export default async function Brands({ searchParams }: { searchParams: Promise<{
         <span className="label mr-1">Sells</span>
         <Chip href={href({ cat: undefined })} active={!cat}>All</Chip>
         {cats.slice(0, 18).map(([c, n]) => <Chip key={c} href={href({ cat: c })} active={cat === c}>{c} <span className="num text-dim">{n}</span></Chip>)}
-        {cats.length > 18 && <details className="relative"><summary className="cursor-pointer list-none rounded-md border border-line px-2.5 py-1 text-[12px] text-muted hover:text-fg">+{cats.length - 18} more</summary><div className="absolute z-20 mt-1 flex w-72 flex-wrap gap-1.5 rounded-lg border border-line bg-surface p-2 shadow-pop">{cats.slice(18).map(([c, n]) => <Chip key={c} href={href({ cat: c })} active={cat === c}>{c} <span className="num text-dim">{n}</span></Chip>)}</div></details>}
+        {cats.length > 18 && <details className="relative"><summary className="chip cursor-pointer list-none">+{cats.length - 18} more</summary><div className="absolute z-20 mt-1 flex w-72 flex-wrap gap-1.5 rounded-2xl bg-white p-3 shadow-pop">{cats.slice(18).map(([c, n]) => <Chip key={c} href={href({ cat: c })} active={cat === c}>{c} <span className="num text-dim">{n}</span></Chip>)}</div></details>}
       </div>
       {!rebookingView && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -143,7 +142,7 @@ export default async function Brands({ searchParams }: { searchParams: Promise<{
       {insider && !rebookingView && view !== "map" && (
         <div className="mt-4 flex flex-wrap items-center gap-1.5 text-[13px]">
           <span className="label mr-1">Sort</span>
-          {SORTS.map(([s, l, t]) => <Link key={l} href={href({ sort: s || undefined })} title={t} className={`rounded-md border px-2.5 py-1 transition ${(sort || "") === s ? "border-accent bg-accentSoft font-medium text-accent" : "border-line bg-surface text-muted hover:text-fg"}`}>{l}</Link>)}
+          {SORTS.map(([s, l, t]) => <Link key={l} href={href({ sort: s || undefined })} title={t} className={`chip ${(sort || "") === s ? "on" : ""}`}>{l}</Link>)}
         </div>
       )}
 
@@ -198,5 +197,5 @@ export default async function Brands({ searchParams }: { searchParams: Promise<{
 }
 
 function Chip({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
-  return <Link href={href} className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[12px] transition ${active ? "border-fg bg-fg text-white" : "border-line bg-surface text-muted hover:border-line2 hover:text-fg"}`}>{children}</Link>;
+  return <Link href={href} className={`chip ${active ? "on" : ""}`}>{children}</Link>;
 }

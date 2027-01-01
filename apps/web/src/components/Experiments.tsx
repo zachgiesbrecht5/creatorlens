@@ -12,10 +12,10 @@ export function Experiments({ rows, api, rosterCreatorId }: { rows: Exp[]; api: 
     <div>
       <div className="card mb-5 p-4">
         <div className="grid gap-2 md:grid-cols-[1.4fr_1fr_1fr_auto]">
-          <input value={idea} onChange={(e) => setIdea(e.target.value)} placeholder="the idea (one line)" className="input-flat !py-1.5 text-[13px]" />
-          <input value={hook} onChange={(e) => setHook(e.target.value)} placeholder="hook to try" className="input-flat !py-1.5 text-[13px]" />
-          <input value={why} onChange={(e) => setWhy(e.target.value)} placeholder="why (what the data says)" className="input-flat !py-1.5 text-[13px]" />
-          <button onClick={add} disabled={busy || !idea} className="btn-dark !py-1.5 !text-[12px] disabled:opacity-50">add</button>
+          <input value={idea} onChange={(e) => setIdea(e.target.value)} placeholder="The idea (one line)" className="input-flat !py-1.5 text-[13px]" />
+          <input value={hook} onChange={(e) => setHook(e.target.value)} placeholder="Hook to try" className="input-flat !py-1.5 text-[13px]" />
+          <input value={why} onChange={(e) => setWhy(e.target.value)} placeholder="Why (what the data says)" className="input-flat !py-1.5 text-[13px]" />
+          <button onClick={add} disabled={busy || !idea} className="btn-dark !py-1.5 !text-[12px] disabled:opacity-50">Add</button>
         </div>
       </div>
       <div className="space-y-2">
@@ -28,9 +28,9 @@ export function Experiments({ rows, api, rosterCreatorId }: { rows: Exp[]; api: 
             </div>
             {(e.status === "testing" || e.status === "done") && (
               <div className="mt-2 grid gap-2 md:grid-cols-[1fr_1fr_auto]">
-                <input defaultValue={e.post_url || ""} placeholder="link to the post" className="input-flat !py-1 font-mono text-[11px]" onBlur={(ev) => ev.target.value !== (e.post_url || "") && update(e.id, { post_url: ev.target.value })} />
-                <input defaultValue={e.result || ""} placeholder="what happened (shares, saves, follows)" className="input-flat !py-1 text-[12px]" onBlur={(ev) => ev.target.value !== (e.result || "") && update(e.id, { result: ev.target.value })} />
-                <input defaultValue={e.metric ?? ""} placeholder="views" type="number" className="input-flat !w-28 !py-1 font-mono text-[11px]" onBlur={(ev) => Number(ev.target.value) !== Number(e.metric || 0) && update(e.id, { metric: Number(ev.target.value) || null })} />
+                <input defaultValue={e.post_url || ""} placeholder="Link to the post" className="input-flat !py-1 font-mono text-[11px]" onBlur={(ev) => ev.target.value !== (e.post_url || "") && update(e.id, { post_url: ev.target.value })} />
+                <input defaultValue={e.result || ""} placeholder="What happened (shares, saves, follows)" className="input-flat !py-1 text-[12px]" onBlur={(ev) => ev.target.value !== (e.result || "") && update(e.id, { result: ev.target.value })} />
+                <input defaultValue={e.metric ?? ""} placeholder="Views" type="number" className="input-flat !w-28 !py-1 font-mono text-[11px]" onBlur={(ev) => Number(ev.target.value) !== Number(e.metric || 0) && update(e.id, { metric: Number(ev.target.value) || null })} />
               </div>
             )}
           </div>

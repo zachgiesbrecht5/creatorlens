@@ -1,15 +1,16 @@
 import Link from "next/link";
 import { Face } from "@/components/crm/bits";
+import { Strand } from "@/components/crm/Pearls";
 
 // The leaderboard's parts. They take ready-made text and numbers, so the page decides what counts and these
-// only decide how it reads: rank, name, a bar, a total. Who is in front should be obvious at a glance.
+// only decide how it reads: rank, name, a thread of pearls, a total. Who is in front should be obvious at a glance.
 
-export type RankLine = { id: string; what: string; amount: string; href: string | null };
+export type RankLine = { id: string; what: string; amount: string; usd: number; href: string | null };
 export type RankRow = {
-  id: string; name: string; avatar: string | null;
+  id: string; name: string; avatar: string | null; c: number;
   /** 1 for whoever is in front (more than one on a tie); null for someone with nothing booked */
   rank: number | null;
-  /** how far the bar runs, as a share of the longest one (0 to 1) */
+  /** how far the thread runs, as a share of the longest one (0 to 1) */
   reach: number; total: string; lines: RankLine[];
 };
 
@@ -21,7 +22,7 @@ export function Standings({ rows }: { rows: RankRow[] }) {
           <span className="rank-n" aria-label={r.rank ? `Place ${r.rank}` : "Nothing booked"}>{r.rank ?? ""}</span>
           <div className="rank-who"><Face src={r.avatar} name={r.name} /><span>{r.name}</span></div>
           <div className="rank-feed">
-            {r.rank != null && <div className="rank-bar" style={{ width: `${Math.max(1, r.reach * 100)}%` }} aria-hidden />}
+            {r.rank != null && <Strand c={r.c} reach={r.reach} deals={r.lines.map((l) => ({ id: l.id, usd: l.usd, title: `${l.what}${l.amount ? `, ${l.amount}` : ""}` }))} />}
             {r.lines.length > 0 && (
               <ul className="rank-deals">
                 {r.lines.map((l) => <li key={l.id}>{l.href ? <Link href={l.href}>{l.what}</Link> : l.what}{r.lines.length > 1 && l.amount ? <span className="num">{l.amount}</span> : null}</li>)}
@@ -60,24 +61,5 @@ export function Booked({ lines, title }: { lines: WaitLine[]; title: string }) {
         {lines.map((l) => <li key={l.id}>{l.href ? <Link href={l.href}>{l.what}</Link> : <span>{l.what}</span>}<span className="num">{l.amount}</span></li>)}
       </ul>
     </details>
-  );
-}
-
-export type MonthRow = { key: string; label: string; n: number; usd: string; cad: string; reach: number; now: boolean };
-/** Six months of bookings, each in US and Canadian dollars. */
-export function Months({ rows }: { rows: MonthRow[] }) {
-  return (
-    <table className="mtable">
-      <thead><tr><th scope="col"><span className="sr-only">Month</span></th><th scope="col"><span className="sr-only">Share of the best month</span></th><th scope="col">Deals</th><th scope="col">USD</th><th scope="col">CAD</th></tr></thead>
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.key} data-now={r.now ? "" : undefined}>
-            <th scope="row">{r.label}</th>
-            <td className="mtable-bar"><div><i style={{ width: `${r.n ? Math.max(1.5, r.reach * 100) : 0}%` }} /></div></td>
-            <td className="num">{r.n || ""}</td><td className="num">{r.n ? r.usd : ""}</td><td className="num cad">{r.n ? r.cad : ""}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
   );
 }

@@ -69,11 +69,11 @@ export default async function SalesNav({ searchParams }: { searchParams: Promise
   const used = spend.data?.hunter_calls || 0;
   const tabs = [{ k: "people", t: `People · ${pc.count || 0}` }, { k: "accounts", t: `Accounts · ${ac.count || 0}` }, { k: "runs", t: "Runs" }];
   return (
-    <div className="mx-auto max-w-6xl">
+    <div>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="label mb-1.5">Admin · Sales Navigator</div>
-          <h1 className="h2">Sales Nav leads</h1>
+          <h1 className="h2">Sales Nav <em>leads</em></h1>
           <p className="mt-1 max-w-2xl text-sm text-muted">Everything the Sales Nav extension pulls lands here. Tick the people worth pitching and press Find email: that is the only time a Hunter credit is spent (1 per person, max 150 a day). Admins only; nothing here reaches other Sponsorprint users.</p>
         </div>
         <SalesNavConnect hasKey={!!me.api_key} />
@@ -87,10 +87,10 @@ export default async function SalesNav({ searchParams }: { searchParams: Promise
       </div>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        {tabs.map((x) => <Link key={x.k} href={`/salesnav?tab=${x.k}`} className={`pill ${tab === x.k ? "pill-accent" : "hover:border-fg"}`}>{x.t}</Link>)}
+        {tabs.map((x) => <Link key={x.k} href={`/salesnav?tab=${x.k}`} className={`pill ${tab === x.k ? "pill-accent" : "hover:border-blush"}`}>{x.t}</Link>)}
         {tab !== "runs" && labelList.length > 0 && (
           <span className="ml-auto flex flex-wrap items-center gap-1.5 text-[12px] text-muted">search:
-            <Link href={`/salesnav?tab=${tab}`} className={`pill ${!label ? "pill-accent" : ""}`}>all</Link>
+            <Link href={`/salesnav?tab=${tab}`} className={`pill ${!label ? "pill-accent" : ""}`}>All</Link>
             {labelList.slice(0, 8).map((l) => <Link key={l} href={`/salesnav?tab=${tab}&label=${encodeURIComponent(l)}`} className={`pill max-w-[220px] truncate ${label === l ? "pill-accent" : ""}`} title={l}>{l}</Link>)}
           </span>
         )}
@@ -99,7 +99,7 @@ export default async function SalesNav({ searchParams }: { searchParams: Promise
       {tab === "runs" ? (
         <div className="card overflow-x-auto p-0">
           <table className="w-full text-[13px]">
-            <thead className="text-left text-[11px] uppercase tracking-wide text-muted"><tr><th className="p-3">Started</th><th className="p-3">Who</th><th className="p-3">Kind</th><th className="p-3">Search</th><th className="p-3 text-right">Pages</th><th className="p-3 text-right">Rows</th><th className="p-3 text-right">New</th><th className="p-3">Stopped because</th></tr></thead>
+            <thead className="text-left text-[12px] text-dim"><tr><th className="p-3">Started</th><th className="p-3">Who</th><th className="p-3">Kind</th><th className="p-3">Search</th><th className="p-3 text-right">Pages</th><th className="p-3 text-right">Rows</th><th className="p-3 text-right">New</th><th className="p-3">Stopped because</th></tr></thead>
             <tbody>
               {(runs.data || []).map((r: any) => (
                 <tr key={r.id} className="border-t border-line">
